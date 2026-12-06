@@ -14,6 +14,11 @@ public class CloudStoragePolicyTests
         "https://steamcloud-hk.storage.googleapis.com/a",
         "https://steamcloudquincy.blob.core.windows.net/a",
         "https://steamcloudlrstyo.blob.core.windows.net/a",
+        "https://steamcloud-sgp.oss-accelerate.aliyuncs.com/2868840/abc?OSSAccessKeyId=key&Signature=secret",
+        "https://steamcloud-hkg.oss-accelerate.aliyuncs.com/2868840/abc?OSSAccessKeyId=key&Signature=secret",
+        "https://steamcloud-sgp.oss-accelerate-overseas.aliyuncs.com/2868840/abc",
+        "https://steamcloud-man.oss-ap-southeast-6.aliyuncs.com/2868840/abc",
+        "https://steamcloud-ugc-hkg.oss-cn-hongkong.aliyuncs.com/2868840/abc",
     ];
 
     [Theory]
@@ -47,6 +52,20 @@ public class CloudStoragePolicyTests
     [InlineData("https://steamcloudquincy.table.core.windows.net/a")]
     [InlineData("https://steamcloudquincy.blob.core.windows.net:8443/a")]
     [InlineData("https://steamcloudaccountnamewaytoolong.blob.core.windows.net/a")]
+    [InlineData("https://attacker.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://oss-accelerate.aliyuncs.com/steamcloud-sgp/a")]
+    [InlineData("https://steamcloud-.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss-accelerate.aliyuncs.com.attacker.test/a")]
+    [InlineData("https://x.steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss-cn-hongkong-internal.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss-ap-southeast-6-internal.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.sls.aliyuncs.com/a")]
+    [InlineData("http://steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss-accelerate.aliyuncs.com:8443/a")]
+    [InlineData("wss://steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://user:pw@steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://steamcloud-sgp.oss-accelerate.aliyuncs.com/a#fragment")]
     public void RefusesLookalikeStorage(string address) =>
         Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri(address)));
 }
