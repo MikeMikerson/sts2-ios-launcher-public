@@ -266,7 +266,7 @@ WSS on port 443 to named hosts, and refuses IP addresses, redirects, proxies, co
 
 - **Steam**: sign-in, the ownership check, the game download (from `steamcontent.com`), Steam Cloud, the Steam
   Workshop and lobbies.
-- **Steam Cloud's storage** (on Amazon, Google, Microsoft and Alibaba clouds, at the address Steam gives for each file):
+- **Steam Cloud's storage** (Valve's Steam user-content CDN and Amazon, Google, Microsoft and Alibaba clouds, at the address Steam gives for each file):
   only when you press Get or Send. The client that uploads to it can only write, never read or delete. A
   Send may still remove a cloud file the iPhone no longer has (such as a finished run's save), through Steam's
   own cloud API over the signed-in connection, never through the storage hosts.

@@ -20,28 +20,36 @@ public static class SteamNetworkPolicy
         "steamserver.net"
     ];
 
-    // Steam Cloud keeps file contents with four storage providers and gives the signed-in client a
-    // signed address for each file, choosing the provider per file. Examples:
-    // steamcloud-us-west3.s3.dualstack.us-west-2.amazonaws.com, steamcloud-tokyo / -us-west1 / -hk
-    // .storage.googleapis.com, steamcloudquincy / steamcloudlrstyo.blob.core.windows.net,
+    // Steam Cloud keeps file contents with four cloud storage providers and also serves files from
+    // Valve's Steam user-content CDN, giving the signed-in client a signed address for each file.
+    // Examples: cdn.steamusercontent.com, cloud-3.steamusercontent.com,
+    // steamusercontent-a.akamaihd.net, steamcloud-us-west3.s3.dualstack.us-west-2.amazonaws.com,
+    // steamcloud-tokyo / -us-west1 / -hk .storage.googleapis.com,
+    // steamcloudquincy / steamcloudlrstyo / steamugcquincy .blob.core.windows.net,
     // steamcloud-sgp / -hkg.oss-accelerate.aliyuncs.com,
-    // steamcloud-man.oss-ap-southeast-6.aliyuncs.com.
+    // steamcloud-man.oss-ap-southeast-6.aliyuncs.com, steamcn-sh.oss-cn-shanghai.aliyuncs.com.
     // This exception permits moving the signed-in player's own cloud saves only. It is not part of
     // IsAllowed: only two clients accept it (see CloudStorageAccess). The one made by
     // SteamHttpClient.CreateForCloudDownloads may GET from these hosts; the one made by
     // CreateForCloudUploads may only PUT or POST, and is used only after the player confirms a Send.
-    // No other client reaches these hosts. Each pattern names Steam Cloud's own buckets in the
-    // provider's virtual-host form; path-style addresses, which could name any bucket, are refused.
+    // No other client reaches these hosts. For third-party storage providers, each pattern names
+    // Steam Cloud's own buckets in the provider's virtual-host form; path-style addresses, which
+    // could name any bucket, are refused.
     private static readonly Regex[] CloudStorageHosts =
     [
-        // Amazon S3 (dualstack or direct regional)
-        new(@"^steamcloud-[a-z0-9]+(?:-[a-z0-9]+)*\.s3(?:\.dualstack)?\.[a-z]{2}(?:-[a-z]+)+-[0-9]+\.amazonaws\.com\z", RegexOptions.CultureInvariant),
+        // Valve's Steam user-content CDN (e.g., cdn.steamusercontent.com, cloud-3.steamusercontent.com,
+        // cdn.akamai.steamusercontent.com)
+        new(@"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+steamusercontent\.com\z", RegexOptions.CultureInvariant),
+        // Valve's Akamai CDN alias for Steam user content
+        new(@"^steamusercontent-a\.akamaihd\.net\z", RegexOptions.CultureInvariant),
+        // Amazon S3 (regional, dualstack, legacy hyphenated regional, or Transfer Acceleration)
+        new(@"^steam(?:cloud|ugc)-[a-z0-9]+(?:-[a-z0-9]+)*\.s3(?:(?:\.dualstack)?\.[a-z]{2}(?:-[a-z]+)+-[0-9]+|-[a-z]{2}(?:-[a-z]+)+-[0-9]+|-accelerate(?:\.dualstack)?)\.amazonaws\.com\z", RegexOptions.CultureInvariant),
         // Google Cloud Storage
-        new(@"^steamcloud-[a-z0-9]+(?:-[a-z0-9]+)*\.storage\.googleapis\.com\z", RegexOptions.CultureInvariant),
+        new(@"^steam(?:cloud|ugc)-[a-z0-9]+(?:-[a-z0-9]+)*\.storage\.googleapis\.com\z", RegexOptions.CultureInvariant),
         // Microsoft Azure Blob Storage (account names are at most 24 lowercase letters and digits)
-        new(@"^steamcloud[a-z0-9]{1,14}\.blob\.core\.windows\.net\z", RegexOptions.CultureInvariant),
+        new(@"^(?:steamcloud[a-z0-9]{1,14}|steamugc[a-z0-9]{1,16})\.blob\.core\.windows\.net\z", RegexOptions.CultureInvariant),
         // Alibaba Cloud OSS (regional or transfer-acceleration)
-        new(@"^steamcloud-[a-z0-9]+(?:-[a-z0-9]+)*\.oss-(?:accelerate(?:-overseas)?|cn-[a-z]+|[a-z]{2}(?:-[a-z]+)+-[0-9]+)\.aliyuncs\.com\z", RegexOptions.CultureInvariant)
+        new(@"^steam(?:cloud|cn|ugc)-[a-z0-9]+(?:-[a-z0-9]+)*\.oss-(?:accelerate(?:-overseas)?|cn-[a-z]+|[a-z]{2}(?:-[a-z]+)+-[0-9]+)\.aliyuncs\.com\z", RegexOptions.CultureInvariant)
     ];
 
     public static bool IsAllowedHost(string? host)
@@ -75,7 +83,13 @@ public static class SteamNetworkPolicy
             string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment) && IsCloudStorageHost(uri.IdnHost);
     }
 
-    public static bool IsCloudStorageHost(string host) => CloudStorageHosts.Any(pattern => pattern.IsMatch(host));
+    public static bool IsCloudStorageHost(string? host)
+    {
+        if (string.IsNullOrEmpty(host) || host.Length > 253)
+            return false;
+        string normalized = host.ToLowerInvariant();
+        return CloudStorageHosts.Any(pattern => pattern.IsMatch(normalized));
+    }
 
     /// <summary>
     /// Formats scheme, host and port only for diagnostics (never path, query or signed tokens).
