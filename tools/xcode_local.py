@@ -13,7 +13,7 @@ PROJECT = ROOT / "analysis/full-game-ios/export/FullGame.xcodeproj/project.pbxpr
 # (a path from the repository root).
 OPTIONAL_KEYS = ("name", "icon")
 # The "Verify prepared game" build phase. Its prefix is used by no other id in the project: the Godot template's
-# ids, and the repeated-digit ids tools/prepare_full_game_xcode.py gives host sources (B5555..., C1111...).
+# ids, and the fixed ids tools/prepare_full_game_xcode.py gives host sources.
 PHASE_ID = "9E81F1ED0000000000000001"
 PHASE_MARKER = f"{PHASE_ID} /* Verify prepared game */"
 

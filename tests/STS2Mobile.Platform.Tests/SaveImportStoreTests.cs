@@ -109,7 +109,7 @@ public sealed class SaveImportStoreTests : IDisposable
     }
 
     [Fact]
-    public void StagedDownloadIsVerifiedLikeACableImport()
+    public void FindPendingDescribesAStagedDownload()
     {
         string directory = StageDownload();
         var pending = _imports.FindPending(Account)!;

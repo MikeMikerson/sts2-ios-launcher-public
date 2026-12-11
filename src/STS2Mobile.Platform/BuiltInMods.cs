@@ -186,7 +186,7 @@ public static class BuiltInMods
         if (loaded.LoadedAssembly.Location is { Length: > 0 } file && _runtimePatchAll != null && ModOfFile(file) != null) _runtimeLoaded(loaded.LoadedAssembly);
     }
 
-    // ---- Called from the game's mod loader (src/STS2Mobile.GamePatcher redirects these calls). ----
+    // The game's mod loader calls the methods below: src/STS2Mobile.GamePatcher redirects its calls to them.
 
     /// <summary>
     /// Replaces the executable path in the loader's folder scan. The loader looks for "mods" next to

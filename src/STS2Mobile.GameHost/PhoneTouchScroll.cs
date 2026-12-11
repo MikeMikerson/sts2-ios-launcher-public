@@ -15,7 +15,7 @@ namespace STS2Mobile.GameHost;
 /// than <see cref="StartDistance"/> scrolls the view under it wherever it started: the press on the card or button under the
 /// finger is let go (it will not pick, select or press when the finger lifts), and the view follows the finger as it does for a
 /// drag on its background, springing back past its ends as the game's own drag does. A drag on the background is left to the
-/// game. A long press on a selection or reward card opens its native detail view.
+/// game. A long press on a selection or reward card opens the game's detail view.
 /// </summary>
 internal sealed class PhoneTouchScroll
 {
@@ -231,7 +231,7 @@ internal sealed class PhoneTouchScroll
         return false;
     }
 
-    // Touch selection suppresses the reward holder's native release, clearing its press before the hold timer expires.
+    // Touch selection suppresses the reward holder's own release, clearing its press before the hold timer expires.
     public void OnRewardPressed(ulong holder) => _pressedReward = holder;
 
     private void InspectHeldCard()

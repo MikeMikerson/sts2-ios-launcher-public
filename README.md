@@ -127,7 +127,7 @@ landscape screen fit (`Safe area` or `Full screen`), In-game haptics, Battery sa
 Cool down when hot; **Game version** updates, switches or deletes the game; **Cloud saves** gets your saves
 from Steam Cloud, sends them there, or opens **Save backups**; **Steam account** changes the account or signs
 out; **Mods** manages mods; **Tools** shows a storage breakdown (game files, mods, save backups, and shader
-cache), offers **Clear shader cache** (re-warms effects on the next launch without redownloading the game),
+cache), offers **Clear shader cache** (effects are prepared again at the next start, with no new download),
 **Save backups** (manual backups, validated `.zip` save export/import via Files and the Share Sheet, and
 automatic backups made before Cloud Get, Cloud Send, branch switches, Unlock all, restores, and imports),
 **Share game log**, and **Unlock all** (the game's own `unlock all` command, applied when the game starts
@@ -140,8 +140,8 @@ Cloud saves if you want to keep the progress you have on a computer.
 The game starts in landscape, or upright when **Start in Portrait** is picked in launcher **Settings**. In either orientation, drag a hand card to play it in one motion, tap a card to
 raise it upright in place in the hand with its keyword tips (tap empty space or tap it again to lower it,
 or tap another card to switch), or long press to open full inspection with View Upgrades. In landscape the card
-follows your finger until the targeting arrow appears. Subtle iOS Taptic feedback accompanies touch controls and
-can be toggled under **Settings > Graphics** or launcher **Settings**. Tap a pile to see its cards and use Back
+follows your finger until the targeting arrow appears. Touch controls give haptic feedback, which can be turned
+off under **Settings > Graphics** or launcher **Settings**. Tap a pile to see its cards and use Back
 to return to the fight. On the loot screen, tap an owned potion to read its effect. Tap outside the potion menu to dismiss it.
 In portrait, tap **Add a card to your deck** once to open the offer.
 When choosing cards from a grid, drag from a card to scroll or hold a card to inspect it. Back keeps your

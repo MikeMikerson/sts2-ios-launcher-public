@@ -54,8 +54,8 @@ internal sealed class PhoneHoverTips
     }
 
     /// <summary>
-    /// Portrait Mode was turned off: a tip still on screen goes back to where the game put it, at the game's size, and nothing
-    /// is tracked any more.
+    /// Portrait Mode changed: a tip still on screen goes back to where the game put it, at the game's size, and the tips
+    /// tracked so far are forgotten.
     /// </summary>
     public void Release()
     {

@@ -5,7 +5,7 @@ namespace STS2Mobile.GameHost;
 
 /// <summary>
 /// The desktop layout of one control (anchors, offsets, grow, scale, pivot, minimum size, size flags, clipping, visibility
-/// and spacing theme constants), captured before the first portrait edit so turning Portrait Mode off puts it back exactly.
+/// and spacing theme constants), captured before the first phone layout edit, so restoring the game's layout puts it back exactly.
 /// </summary>
 internal sealed class PortraitControlSnapshot
 {

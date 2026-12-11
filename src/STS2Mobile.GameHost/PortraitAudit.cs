@@ -6,9 +6,9 @@ using Godot;
 namespace STS2Mobile.GameHost;
 
 /// <summary>
-/// Finds what does not fit the portrait canvas on the screen shown now: every visible text, button or clickable control
-/// whose drawn rectangle reaches past the canvas edges, after clipping by any scroll or clipping ancestor. Proof runs log it at
-/// each step, so "fits" is a measured result rather than only a look at a screenshot.
+/// Finds what does not fit the screen shown now: every visible text, button or clickable control whose drawn rectangle
+/// reaches past the canvas edges (or the given safe area), after clipping by any scroll or clipping ancestor. Proof runs log
+/// it at each step.
 /// </summary>
 internal static class PortraitAudit
 {

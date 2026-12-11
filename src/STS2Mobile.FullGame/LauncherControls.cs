@@ -283,7 +283,7 @@ public static class LauncherControls
         return visual;
     }
 
-    /// <summary>Two-segment native iOS-style picker.</summary>
+    /// <summary>Two-segment picker in the iOS style.</summary>
     public static PanelContainer MakeSegmented(string leftLabel, string rightLabel, bool rightSelected, Action<bool> onSelect, out Button leftButton, out Button rightButton)
     {
         var track = MakeSegmented([leftLabel, rightLabel], rightSelected ? 1 : 0, index => onSelect(index == 1), out Button[] buttons);
@@ -292,7 +292,7 @@ public static class LauncherControls
         return track;
     }
 
-    /// <summary>Multi-segment native iOS-style picker supporting 2 to 4 choices.</summary>
+    /// <summary>Segmented picker in the iOS style; four or more labels use the smaller font.</summary>
     public static PanelContainer MakeSegmented(IReadOnlyList<string> labels, int selectedIndex, Action<int> onSelect, out Button[] buttons)
     {
         var track = new PanelContainer

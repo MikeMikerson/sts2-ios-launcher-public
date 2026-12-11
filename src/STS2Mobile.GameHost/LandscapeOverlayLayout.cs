@@ -512,7 +512,7 @@ internal sealed class LandscapeOverlayLayout
                 popup.GlobalPosition += new Vector2(dx, dy);
         }
 
-        // Ensure Yes/No buttons reach a full 44 pt hit target even when vertical canvas height caps popup scale below 1.77.
+        // The Yes and No buttons keep a 44 pt hit target even when the canvas height holds the popup below its largest scale (1.78).
         var stack = new Stack<Node>();
         stack.Push(popup);
         while (stack.Count > 0)

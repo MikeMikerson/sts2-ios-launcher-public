@@ -41,7 +41,6 @@ public static class LauncherTheme
         Color CautionBorder,
         Color CautionText);
 
-    /// <summary>Light palette: #F2F2F7 grouped canvas, borderless #FFFFFF cards.</summary>
     public static readonly Palette LightPalette = new(
         Canvas: new("f2f2f7"),
         Surface: new("ffffff"),
@@ -70,7 +69,6 @@ public static class LauncherTheme
         CautionBorder: new("ff3b30"),
         CautionText: new("d70015"));
 
-    /// <summary>Dark palette: #000000 canvas, borderless #1C1C1E cards.</summary>
     public static readonly Palette DarkPalette = new(
         Canvas: new("000000"),
         Surface: new("1c1c1e"),
@@ -116,7 +114,7 @@ public static class LauncherTheme
     public static Color SubSurface => Current.SubSurface;
     /// <summary>Hairline navigation/dock dividers, waiting steps and scroll grabbers.</summary>
     public static Color Separator => Current.Separator;
-    /// <summary>Subtle inset row divider inside grouped cards.</summary>
+    /// <summary>Divider between rows inside a card.</summary>
     public static Color Hairline => Current.Hairline;
     /// <summary>Primary label ink.</summary>
     public static Color Ink => Current.Ink;
@@ -128,8 +126,6 @@ public static class LauncherTheme
     public static Color OnAccent => Current.OnAccent;
     /// <summary>iOS system blue: primary actions, navigation back, progress and focus.</summary>
     public static Color Accent => Current.Accent;
-    /// <summary>Pressed primary button fill.</summary>
-    public static Color AccentPressed => Current.AccentPressed;
     /// <summary>Soft accent fill for action pills and status badges.</summary>
     public static Color AccentFill => Current.AccentFill;
     /// <summary>iOS system green: completed steps, active switches, dots and icon wells.</summary>
@@ -142,8 +138,6 @@ public static class LauncherTheme
     public static Color Destructive => Current.Destructive;
     /// <summary>Accessible red text on light and dark surfaces.</summary>
     public static Color DestructiveText => Current.DestructiveText;
-    /// <summary>Pressed solid destructive fill.</summary>
-    public static Color DestructivePressed => Current.DestructivePressed;
     /// <summary>Soft destructive fill for error notices, danger buttons and delete pills.</summary>
     public static Color DestructiveFill => Current.DestructiveFill;
     /// <summary>Neutral iOS Settings rounded-square icon well fill.</summary>

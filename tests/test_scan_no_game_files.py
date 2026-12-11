@@ -55,12 +55,12 @@ class ScanTests(unittest.TestCase):
             ".godot/imported/AtkinsonHyperlegibleMono.ttf-def.fontdata": b"font",
         }
         self.assertEqual(scan.scan(self.ipa(pack_files=HOST_FILES | atkinson)), [])
-        retired = {
+        other_fonts = {
             "fonts/Grenze.ttf.import": b"imp",
             "fonts/Other-OFL.txt": b"ofl",
             ".godot/imported/Grenze.ttf-abc.fontdata": b"font",
         }
-        problems = scan.scan(self.ipa(pack_files=HOST_FILES | retired))
+        problems = scan.scan(self.ipa(pack_files=HOST_FILES | other_fonts))
         self.assertEqual(
             problems,
             [

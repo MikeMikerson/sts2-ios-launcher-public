@@ -16,7 +16,7 @@ namespace STS2Mobile.GameHost;
 /// <list type="bullet">
 /// <item>Dragging a card plays it directly in one motion (skills follow the finger; targeted attacks show the aiming arrow).</item>
 /// <item>Lifting the finger below the play zone, or off every target while aiming, puts the card back in the hand.</item>
-/// <item>A quick tap raises the card upright in place in the hand with its native keyword tips (tapping outside or tapping it again lowers it without playing it; tapping a neighbour switches to it).</item>
+/// <item>A quick tap raises the card upright in place in the hand with the game's own keyword tips (tapping outside or tapping it again lowers it without playing it; tapping a neighbour switches to it).</item>
 /// <item>A long press opens the game's full card inspect screen (large card, keyword tips, and View Upgrades); a tap anywhere closes it.</item>
 /// </list>
 /// </summary>
@@ -342,7 +342,7 @@ internal sealed class PhoneTouchCards
         if (_down)
         {
             // A long press: the finger rests on a held card (or on a card the game does not pick up, such as an unplayable one).
-            // Put it back and open the full native inspect screen (with View Upgrades).
+            // Put it back and open the game's full inspect screen (with View Upgrades).
             if (!_decided && TouchCardMath.IsLongPress(moved, Now() - _downTime))
             {
                 Control? holder = _holder ?? (r.OverlayCount() == 0 && r.InPlayMode(hand) ? HolderAt(r, hand, _downCanvasPos, requireHovered: true) : null);

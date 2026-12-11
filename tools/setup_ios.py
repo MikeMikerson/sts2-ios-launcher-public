@@ -544,7 +544,7 @@ def main() -> None:
     if options.check:
         return
     if options.install:
-        # Before any download, so a missing Apple ID or iPhone stops setup in seconds.
+        # Before the toolchain download, so a missing Apple ID or iPhone stops setup in seconds.
         install_app.configure(options.team, options.device)
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "setup.lock").open("w") as lock:

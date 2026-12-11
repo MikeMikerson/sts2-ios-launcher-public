@@ -18,7 +18,7 @@ from pathlib import Path
 
 LIBRARY = "libGodotFmod.ios.template_release.universal.dylib"
 INPUT_SHA256 = "8d8d7f7037607615326f63e2ecd00c933bdfe430e95df75b6a6506c46deec3f8"
-CHANGE = "Stop the FMOD file thread copying and dropping the file's Ref, which raced with closing the file."
+CHANGE = "Stop the FMOD file thread copying and dropping the file's Ref, which races with closing the file."
 
 # (file offset, original instruction, replacement), little-endian 32-bit words. __TEXT starts at file offset 0.
 PATCHES = (

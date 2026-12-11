@@ -6,12 +6,12 @@ using STS2Mobile.Platform;
 namespace STS2Mobile.GameHost;
 
 /// <summary>
-/// Keeps hand cards on their portrait paths when the game re-lays out the hand for a desktop.
+/// Keeps hand cards on the phone layout's paths, in portrait and in landscape, when the game re-lays out the hand for a desktop.
 /// The game's layout (<c>NPlayerHand.RefreshLayout</c>) runs on every card drawn, played, focused, cancelled, or removed
-/// and gives every card a desktop target, about 490 units below its portrait slot; setting a target moves the card one
-/// animation step at once before the portrait pass can retarget it. Recording each card's rendered place (at
+/// and gives every card a desktop target (in portrait about 490 units below its slot); setting a target moves the card one
+/// animation step at once before the phone layout's pass can retarget it. Recording each card's rendered place (at
 /// <c>ProcessFrame</c> and <c>FramePreDraw</c>) makes it possible to restore any card whose target the game overwrote and clamp
-/// slow-frame lerp overshoots so remaining cards glide monotonically toward their portrait slots.
+/// slow-frame lerp overshoots so remaining cards glide monotonically toward their slots.
 /// </summary>
 internal sealed class HandStillness
 {
@@ -31,7 +31,7 @@ internal sealed class HandStillness
 
     /// <summary>
     /// Before setting the holder's target to its slot: when the last pass (this frame or the one before) left the holder
-    /// with a portrait target and the game has overwritten it since, put the holder back where that pass left it.
+    /// with a slot target and the game has overwritten it since, put the holder back where that pass left it.
     /// A record from an older frame (the card was held, or out of the hand) is not used: the card starts from where it is.
     /// </summary>
     public bool RestoreIfRetargeted(
@@ -66,7 +66,7 @@ internal sealed class HandStillness
     }
 
     /// <summary>
-    /// Clamps a moving card that stepped past its unchanged portrait target on a slow frame (<c>dt * speed &gt; 1</c>).
+    /// Clamps a moving card that stepped past its unchanged slot target on a slow frame (<c>dt * speed &gt; 1</c>).
     /// </summary>
     public void ClampOvershoot(Control holder, Vector2 targetPos, Vector2 targetScale, float targetAngle)
     {
@@ -99,7 +99,7 @@ internal sealed class HandStillness
             holder.RotationDegrees = clampedAngle;
     }
 
-    /// <summary>After setting the holder's target to its slot: records the portrait target and where the holder is now.</summary>
+    /// <summary>After setting the holder's target to its slot: records the slot target and where the holder is now.</summary>
     public void Record(Control holder, Vector2 target, Vector2 targetScale, float targetAngle, Transform2D? poseInHand = null)
     {
         _records[holder.GetInstanceId()] = new Place

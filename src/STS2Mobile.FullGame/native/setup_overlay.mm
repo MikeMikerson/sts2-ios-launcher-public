@@ -195,7 +195,7 @@ static UIWindow *STS2KeyWindow(void) {
 	_title.textColor = UIColor.labelColor;
 	_title.numberOfLines = 0;
 
-	// Borderless inset grouped card matching iOS Settings and LauncherControls.Section.
+	// The steps card, drawn like the cards of LauncherControls.Section.
 	UIView *stepsCard = [[UIView alloc] init];
 	stepsCard.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
 	stepsCard.layer.cornerRadius = 32.0 * unit;

@@ -100,7 +100,7 @@ internal static partial class PortraitProof
         if (PhoneTouchCards.RaisedHolder != null || EnergyOf(player) != energyStart || HandHolders(tree).Count != handStart)
             throw new InvalidOperationException($"Second tap on raised {neighbourId} did not lower it; raised={PhoneTouchCards.RaisedHolder != null} {State()}.");
 
-        // A long press on the middle card: still down after 0.8 s, opens the full native inspect screen and returns the card.
+        // A long press on the middle card: still down after 0.8 s, opens the game's full inspect screen and returns the card.
         Control middle = HandHolders(tree)[2];
         Vector2 pressAt = PointOnCard(middle, 0.15f, 0.35f);
         SendTouch(tree, pressAt, pressed: true);
@@ -444,11 +444,6 @@ internal static partial class PortraitProof
     private static void LogHandGeometry(SceneTree tree, string label)
     {
         List<Control> holders = HandHolders(tree);
-        if (holders.Count > 0)
-        {
-            for (Node? n = holders[0].GetParent(); n is Control a; n = n.GetParent())
-                GD.Print($"Touch ancestor {label} {a.GetType().Name}:{a.Name} rect={CanvasRect(a)} size={a.Size} clip={a.ClipContents} filter={a.MouseFilter} z={a.ZIndex} top={a.TopLevel}");
-        }
         for (int i = 0; i < holders.Count; i++)
         {
             Control h = holders[i];
@@ -593,31 +588,8 @@ internal static partial class PortraitProof
 
     private static async Task DragAsync(SceneTree tree, Vector2 from, Vector2 to, int steps, int holdFrames = 2)
     {
-        // Which hand card's hitbox gets the press (several cards can share an id, so log the index).
-        var hooks = new List<(Control Hitbox, Callable Hook)>();
-        List<Control> before = HandHolders(tree);
-        Control? handNode = Descendants(tree.Root).OfType<Control>().FirstOrDefault(c => c.GetType().Name == "NPlayerHand");
-        object? focused = handNode?.GetType().GetProperty("FocusedHolder", AnyInstance)?.GetValue(handNode);
-        for (int i = 0; i < before.Count; i++)
-        {
-            int index = i;
-            string id = CardId(before[i]);
-            if ((before[i].GetNodeOrNull<Control>("%Hitbox") ?? before[i].GetNodeOrNull<Control>("Hitbox")) is not { } hb) continue;
-            Callable hook = Callable.From<InputEvent>(ev => GD.Print($"Touch hitbox press: card {index} {id} at {(ev as InputEventMouse)?.Position} pressed={ev.IsPressed()}"));
-            hb.Connect("MousePressed", hook);
-            hooks.Add((hb, hook));
-        }
-        int focusedIndex = focused is Control fc ? before.IndexOf(fc) : -1;
-        GD.Print($"Touch drag from ({from.X:F0},{from.Y:F0}): focused before={focusedIndex} pointer before={tree.Root.GetMousePosition()}");
         SendTouch(tree, from, pressed: true);
         await WaitFramesAsync(tree, 3);
-        foreach ((Control hb, Callable hook) in hooks)
-            if (GodotObject.IsInstanceValid(hb) && hb.IsConnected("MousePressed", hook)) hb.Disconnect("MousePressed", hook);
-        Control? hovered = tree.Root.GuiGetHoveredControl();
-        Control? hand = Descendants(tree.Root).OfType<Control>().FirstOrDefault(c => c.GetType().Name == "NPlayerHand");
-        object? play = hand?.GetType().GetField("_currentCardPlay", AnyInstance)?.GetValue(hand);
-        string held = play != null && GodotObject.IsInstanceValid(play as GodotObject) && play.GetType().GetProperty("Holder")?.GetValue(play) is Control ph ? CardId(ph) + "@" + ph.GetIndex() : "none";
-        GD.Print($"Touch press at ({from.X:F0},{from.Y:F0}): hovered={hovered?.GetParent()?.Name}/{hovered?.Name} cardplay={InCardPlay(tree)} held={held}");
         Vector2 prev = from;
         for (int s = 1; s <= steps; s++)
         {

@@ -725,7 +725,7 @@ public sealed class ModPackageImportTests : IDisposable
     }
 
     [Fact]
-    public void PublishModsWritesImportedResourcesRecordAtomically()
+    public void PublishModsRecordsImportedResources()
     {
         byte[] pack = TestPack.Build(("images/test.png", new byte[] { 1, 2 }));
         Import(Zip(("Art.json", Manifest("Art", dll: false, pack: true)), ("Art.pck", pack)));

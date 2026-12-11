@@ -10,7 +10,7 @@ internal static partial class PortraitSubmenuLayout
 
     /// <summary>
     /// The compendium at 796, drawn at 1.36 on a 1080-wide portrait canvas, so each illustrated card keeps
-    /// its native proportions while its wrapped description reads above 11 points and its title around 13 points.
+    /// its own proportions while its wrapped description reads above 11 points and its title around 13 points.
     /// </summary>
     public const float CompendiumDesignWidth = 796f;
 

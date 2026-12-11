@@ -51,8 +51,7 @@ internal sealed class PortraitScreenFit
         [Ns + "PauseMenu.NPauseMenu"] = 672f,
     };
 
-    // Every screen PortraitSubmenuLayout lays out is fitted at its width there (patch notes, the bestiary and the unlock
-    // screens are listed only there).
+    // Every screen PortraitSubmenuLayout lays out is fitted at its width in PortraitSubmenuLayout.DesignWidths.
     static PortraitScreenFit()
     {
         foreach ((string typeName, float designWidth) in PortraitSubmenuLayout.DesignWidths) FittedScreens[typeName] = designWidth;

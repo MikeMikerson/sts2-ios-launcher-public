@@ -101,8 +101,8 @@ internal static partial class PortraitProof
         Check(HasTips(bash), "Mouse hover restores Bash's keyword after a swipe.");
         await Tap(bash);
         Control inspect = (Control)Call(game, "GetInspectCardScreen")!;
-        Check(inspect.IsVisibleInTree() && HasTips(inspect), "Bash opens its native detail and keyword on the first tap.");
-        int nativeTitleSize = inspect.GetNode<Control>("Card").GetNode<Label>("%TitleLabel").Get("MaxFontSize").AsInt32();
+        Check(inspect.IsVisibleInTree() && HasTips(inspect), "Bash opens the game's detail view and keyword tips on the first tap.");
+        int gameTitleSize = inspect.GetNode<Control>("Card").GetNode<Label>("%TitleLabel").Get("MaxFontSize").AsInt32();
         Control backstop = inspect.GetNode<Control>("Backstop");
         Vector2 dismiss = backstop.GetGlobalTransformWithCanvas() * (backstop.Size * new Vector2(0.926f, 0.835f));
         SendTouch(tree, dismiss, pressed: true);
@@ -132,11 +132,11 @@ internal static partial class PortraitProof
         Control upgrades = deck.GetNode<Control>("%Upgrades");
         bool upgraded = grid.Get("IsShowingUpgrades").AsBool();
         await Tap(upgrades);
-        Check(grid.Get("IsShowingUpgrades").AsBool() != upgraded, "View Upgrades changed the native card previews.");
+        Check(grid.Get("IsShowingUpgrades").AsBool() != upgraded, "View Upgrades changed the game's card previews.");
         await Tap(upgrades);
         await Tap(deck.GetNode<Control>("BackButton"));
         Check(FindScreen(tree, "NDeckViewScreen") == null, "Back closed the deck.");
         if (GodotObject.IsInstanceValid(firstTitle))
-            Check(firstTitle.Get("MaxFontSize").AsInt32() == nativeTitleSize, "The pooled card regained its native title size.");
+            Check(firstTitle.Get("MaxFontSize").AsInt32() == gameTitleSize, "The pooled card regained the game's title size.");
     }
 }

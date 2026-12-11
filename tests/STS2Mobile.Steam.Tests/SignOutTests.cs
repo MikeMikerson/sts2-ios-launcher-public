@@ -362,7 +362,7 @@ public sealed class SignOutTests : IDisposable
         var store = Store();
         Assert.True(store.HasCredentials);
         Assert.Equal("refresh-token", store.ReadRefreshToken());
-        // Written before offline play: the sign-in works, and the next Play asks Steam once.
+        // The file has no ownership record: the sign-in works, and the next Play asks Steam once.
         Assert.False(store.OwnershipConfirmed);
         Assert.Null(store.SteamId);
     }

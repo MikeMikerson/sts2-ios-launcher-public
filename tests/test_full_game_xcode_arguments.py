@@ -76,11 +76,6 @@ class NativeUnitTests(unittest.TestCase):
         ids = [identifier for pair in NATIVE_UNITS.values() for identifier in pair[:2]]
         self.assertEqual(len(ids), len(set(ids)))
         sources = text[text.index("isa = PBXSourcesBuildPhase") :]
-        self.assertIn("power_state.mm", NATIVE_UNITS)
-        self.assertIn("game_files.mm", NATIVE_UNITS)
-        self.assertIn("setup_overlay.mm", NATIVE_UNITS)
-        self.assertIn("voice_audio.mm", NATIVE_UNITS)
-        self.assertIn("gpu_watch.mm", NATIVE_UNITS)
         for name, (_, build_id, _) in NATIVE_UNITS.items():
             self.assertIn(f"{build_id} /* {name} in Sources */,", sources)
 

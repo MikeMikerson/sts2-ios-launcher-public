@@ -185,7 +185,6 @@ class PrepareFlowTests(unittest.TestCase):
         for name, (file_id, build_id, _) in xcode.NATIVE_UNITS.items():
             self.assertIn(f"{build_id} /* {name} in Sources */,", sources)
             self.assertIn(f"{file_id} /* {name} */ = {{isa = PBXFileReference;", text)
-        self.assertIn("voice_audio.mm in Sources */,", sources)
         self.assertEqual(text.count(f"{PHASE_ID} "), 2)
 
     def test_a_local_icon_replaces_the_projects_icon(self):

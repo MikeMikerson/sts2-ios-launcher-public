@@ -140,7 +140,6 @@ public class PortraitCombatMathTests
         Assert.Equal(-92f, cx);
         Assert.Equal(-535f, cy);
 
-        // Scalar overshoot clamp for angle/scale.
         Assert.Equal(-2.5f, PortraitCombatMath.ClampScalarOvershoot(0f, -3.1f, -2.5f, 0.05f));
         Assert.Equal(-1.2f, PortraitCombatMath.ClampScalarOvershoot(0f, -1.2f, -2.5f, 0.05f));
     }

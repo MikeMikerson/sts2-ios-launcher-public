@@ -12,8 +12,8 @@ namespace STS2Mobile.GameHost;
 /// (<see cref="DesignWidths"/>), so its virtual canvas is narrow and tall; its parts, which stand side by side on a desktop,
 /// are then placed one under another on that canvas, using the height the desktop layout left empty. Each part keeps its
 /// own size and inner layout. Every edit is captured first (the fit's snapshots and <see cref="RestoreLandscape"/>), so
-/// landscape gets the game's layout back. Run history, the profiles, stats and the card library's sidebar have
-/// one file each (<c>PortraitSubmenuLayout.*.cs</c>); edits the snapshots do not hold go through <see cref="SetKept"/>
+/// landscape gets the game's layout back. Each screen with a layout of its own has
+/// a file (<c>PortraitSubmenuLayout.*.cs</c>); edits the snapshots do not hold go through <see cref="SetKept"/>
 /// (any property, such as a grid's columns or a font size override) and <see cref="MoveKept"/> (a node moved to another
 /// parent), which put the desktop's value and parent back.
 /// </summary>

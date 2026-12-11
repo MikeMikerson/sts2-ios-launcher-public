@@ -81,7 +81,7 @@ public sealed partial class LauncherView
 
         var used = storage ?? new StorageBreakdown(0, 0, 0, 0);
         var storageGroup = LauncherControls.Section("Storage", out var storageRows,
-            "Clearing the shader cache forces shaders to re-warm on the next launch without redownloading the game.");
+            "After the shader cache is cleared, the app prepares effects again when it is reopened. The game is not downloaded again.");
         (string Label, long Bytes)[] breakdown =
         [
             ("Game files", used.GameBytes),
@@ -98,7 +98,7 @@ public sealed partial class LauncherView
         var clearCacheRow = LauncherControls.MakeGroupedRow(
             ToolsScreen.ClearShaderCacheLabel,
             ToolsScreen.ClearShaderCacheLabel,
-            "Re-warms effects on next launch without redownloading the game",
+            "Prepares effects again at the next start, with no new download",
             used.ShaderCacheBytes > 0 ? AppStorage.FormatBytes(used.ShaderCacheBytes) : "Empty",
             used.ShaderCacheBytes > 0 ? LauncherTheme.InkSecondary : LauncherTheme.InkTertiary,
             LauncherIconKind.Refresh, LauncherTheme.NeutralWell, LauncherTheme.OnAccent,

@@ -50,7 +50,7 @@ The game's code, and the app's code that uses it, runs in Mono's interpreter (Mo
 
 ## Signing and installing
 
-`./setup.sh --install` is the path in `README.md`. Before any download it fills in `.local/device.json` (gitignored) and checks the iPhone, then runs the setup, the signed build and the install. `tools/install_app.py` does the signing values and the install:
+`./setup.sh --install` is the path in `README.md`. Once its own Python is installed, and before the toolchain download, it fills in `.local/device.json` (gitignored) and checks the iPhone, then runs the setup, the signed build and the install. `tools/install_app.py` does the signing values and the install:
 
 - `team`: one of the teams signed in to Xcode, read from Xcode's preferences. With more than one, `--team` picks it.
 - `dev_bundle_id`: the same random identifier as `.local/signing.json`, so it is free on any team. Changing it installs a second app with an empty container.
@@ -62,7 +62,7 @@ To keep a second copy beside the first (another checkout of the repository), giv
 
 ## Releases for people with no Mac
 
-`.github/workflows/build-ipa.yml` runs only by hand or for a pushed `v*` tag. It writes `.local/signing.json` with the bundle id `io.github.<owner>.sts2mobile` (one per repository owner, so AltStore and SideStore updates keep the app's data), runs `./setup.sh --prepare-only`, the tests and `scripts/build-mono.sh --unsigned`, scans the IPA, and keeps it as the run's artifact for 7 days. For a tag it sets `STS2_APP_VERSION` from the tag (`v1.2.0` gives 1.2.0) and `STS2_APP_BUILD` from the run number, and publishes `STS2Mobile-<version>.ipa`, `icon.png` and `altstore-source.json` (from `tools/make_altstore_source.py`, which reads the IPA's `Info.plist`) as a GitHub Release. Pushing a workflow file needs a token with the `workflow` scope.
+`.github/workflows/build-ipa.yml` runs only by hand or for a pushed `v*` tag. It writes `.local/signing.json` with the bundle id `io.github.<owner>.sts2mobile` (one per repository owner, so AltStore and SideStore updates keep the app's data), runs `./setup.sh --prepare-only`, the tests and `scripts/build-mono.sh --unsigned`, scans the IPA, and keeps it as the run's artifact for 7 days. Every run sets `STS2_APP_BUILD` from the run number. For a tag it also sets `STS2_APP_VERSION` from the tag (`v1.2.0` gives 1.2.0) and publishes `STS2Mobile-<version>.ipa`, `icon.png` and `altstore-source.json` (from `tools/make_altstore_source.py`, which reads the IPA's `Info.plist`) as a GitHub Release. Pushing a workflow file needs a token with the `workflow` scope.
 
 Locally, `STS2_APP_VERSION` and `STS2_APP_BUILD` set the same two values for `scripts/build-mono.sh`; unset, the app stays 1.0.0 (1.0.0).
 
@@ -164,4 +164,4 @@ For relay access, include an optional `<mod-id>.cfg` beside the DLL and manifest
 - **Stale prepared inputs:** rerun `./setup.sh`, then reopen or rebuild the generated project.
 - **Dependency download failure:** retry setup. Unverified downloads must never become staged inputs.
 
-Only `./setup.sh --install` touches a phone, and only to install the app. Setup never reads device saves or publishes anything.
+Only `./setup.sh --install`, `tools/install_app.py` and a signed `scripts/build-mono.sh` touch a phone: the signed build reads the phone's id and registers it with the team, and the other two install the app. None of them reads device saves or publishes anything.
