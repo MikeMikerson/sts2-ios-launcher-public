@@ -93,6 +93,48 @@ class ScanTests(unittest.TestCase):
         problems = scan.scan(self.ipa(others={"Payload/FullGame.app/Other.dll": b"code", "Payload/FullGame.app/game.pck": b"x"}))
         self.assertEqual(len(problems), 2)
 
+    def test_fullgame_pck_outside_app_root_fails(self):
+        problems = scan.scan_names(
+            [
+                "FullGame.pck",
+                "Payload/FullGame.pck",
+                "Payload/FullGame.app/nested/FullGame.pck",
+                "Other/FullGame.app/FullGame.pck",
+                "Payload/FullGame.app/FullGame.pck",
+            ]
+        )
+        self.assertEqual(
+            problems,
+            [
+                "the IPA has another pack: FullGame.pck",
+                "the IPA has another pack: Payload/FullGame.pck",
+                "the IPA has another pack: Payload/FullGame.app/nested/FullGame.pck",
+                "the IPA has another pack: Other/FullGame.app/FullGame.pck",
+            ],
+        )
+        nested = scan.scan(self.ipa(others={"Payload/FullGame.app/nested/FullGame.pck": b"x"}))
+        self.assertEqual(nested, ["the IPA has another pack: Payload/FullGame.app/nested/FullGame.pck"])
+
+    def test_nested_cs_and_multi_segment_wildcards_in_main_pack_fail(self):
+        problems = scan.scan(
+            self.ipa(
+                pack_files=HOST_FILES
+                | {
+                    "sub/Game.cs": b"\n",
+                    "a/b/Launcher.cs": b"\n",
+                    ".godot/exported/1/2/export-abc-Launcher.scn": b"scene",
+                }
+            )
+        )
+        self.assertEqual(
+            problems,
+            [
+                "the main pack has .godot/exported/1/2/export-abc-Launcher.scn",
+                "the main pack has a/b/Launcher.cs",
+                "the main pack has sub/Game.cs",
+            ],
+        )
+
     def test_release_info_fails(self):
         self.assertTrue(scan.scan(self.ipa(others={"Payload/FullGame.app/release_info.json": b"{}"})))
 

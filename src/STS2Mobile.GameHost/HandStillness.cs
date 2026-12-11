@@ -10,19 +10,13 @@ namespace STS2Mobile.GameHost;
 /// The game's layout (<c>NPlayerHand.RefreshLayout</c>) runs on every card drawn, played, focused, cancelled, or removed
 /// and gives every card a desktop target, about 490 units below its portrait slot; setting a target moves the card one
 /// animation step at once before the portrait pass can retarget it. Recording each card's rendered place (at
-/// <c>ProcessFrame</c> and <c>FramePreDraw</c>) lets us restore any card whose target the game overwrote and clamp
+/// <c>ProcessFrame</c> and <c>FramePreDraw</c>) makes it possible to restore any card whose target the game overwrote and clamp
 /// slow-frame lerp overshoots so remaining cards glide monotonically toward their portrait slots.
 /// </summary>
 internal sealed class HandStillness
 {
     private readonly Dictionary<ulong, Place> _records = new();
     private int _passes;
-
-    /// <summary>
-    /// For the <c>phone-notes</c> proof run only: restores a card only when its own slot did not change, so the proof can
-    /// contrast the old rule with the current one. Never set outside that proof.
-    /// </summary>
-    internal static bool ProofOldRule;
 
     private struct Place
     {
@@ -42,7 +36,6 @@ internal sealed class HandStillness
     /// </summary>
     public bool RestoreIfRetargeted(
         Control holder,
-        Vector2 slot,
         Vector2 currentTarget,
         Vector2 currentTargetScale,
         float currentTargetAngle)
@@ -61,10 +54,7 @@ internal sealed class HandStillness
             currentTarget.X,
             currentTarget.Y,
             currentTargetScale.X,
-            currentTargetAngle,
-            slot.X,
-            slot.Y,
-            legacySameSlotOnly: ProofOldRule);
+            currentTargetAngle);
 
         if (!retargeted)
             return false;
@@ -110,16 +100,16 @@ internal sealed class HandStillness
     }
 
     /// <summary>After setting the holder's target to its slot: records the portrait target and where the holder is now.</summary>
-    public void Record(Control holder, Vector2 target, Vector2 targetScale, float targetAngle)
+    public void Record(Control holder, Vector2 target, Vector2 targetScale, float targetAngle, Transform2D? poseInHand = null)
     {
         _records[holder.GetInstanceId()] = new Place
         {
             Target = target,
             TargetScale = targetScale,
             TargetAngle = targetAngle,
-            Position = holder.Position,
-            Scale = holder.Scale,
-            Rotation = holder.RotationDegrees,
+            Position = poseInHand?.Origin ?? holder.Position,
+            Scale = poseInHand?.Scale ?? holder.Scale,
+            Rotation = poseInHand is { } pose ? Mathf.RadToDeg(pose.Rotation) : holder.RotationDegrees,
             Frame = Engine.GetProcessFrames(),
         };
         if (++_passes % 600 == 0)

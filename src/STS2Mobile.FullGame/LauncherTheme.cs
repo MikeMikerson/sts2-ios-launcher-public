@@ -5,8 +5,7 @@ using STS2Mobile.Platform;
 namespace STS2Mobile.FullGame;
 
 /// <summary>
-/// Apple iOS HIG design system for the launcher supporting both Light Mode and true neutral OLED Dark Mode,
-/// following iOS System Appearance or an explicit Light/Dark preference. Fonts are vendored under the SIL Open
+/// The launcher's Light and Dark palettes, following the iOS appearance or the player's choice. Fonts are vendored under the SIL Open
 /// Font License in <c>fonts/</c>. No game art, font or icon is used.
 /// </summary>
 public static class LauncherTheme
@@ -42,7 +41,7 @@ public static class LauncherTheme
         Color CautionBorder,
         Color CautionText);
 
-    /// <summary>Apple iOS HIG Light palette: neutral #F2F2F7 grouped canvas, borderless #FFFFFF cards.</summary>
+    /// <summary>Light palette: #F2F2F7 grouped canvas, borderless #FFFFFF cards.</summary>
     public static readonly Palette LightPalette = new(
         Canvas: new("f2f2f7"),
         Surface: new("ffffff"),
@@ -71,7 +70,7 @@ public static class LauncherTheme
         CautionBorder: new("ff3b30"),
         CautionText: new("d70015"));
 
-    /// <summary>Apple iOS HIG true neutral OLED Dark palette: #000000 canvas, borderless #1C1C1E cards.</summary>
+    /// <summary>Dark palette: #000000 canvas, borderless #1C1C1E cards.</summary>
     public static readonly Palette DarkPalette = new(
         Canvas: new("000000"),
         Surface: new("1c1c1e"),
@@ -125,7 +124,7 @@ public static class LauncherTheme
     public static Color InkSecondary => Current.InkSecondary;
     /// <summary>Placeholders, waiting steps, disclosure chevrons and disabled text.</summary>
     public static Color InkTertiary => Current.InkTertiary;
-    /// <summary>Crisp white foreground for solid accent/destructive buttons, glyphs and checkmarks.</summary>
+    /// <summary>White foreground for solid accent/destructive buttons, glyphs and checkmarks.</summary>
     public static Color OnAccent => Current.OnAccent;
     /// <summary>iOS system blue: primary actions, navigation back, progress and focus.</summary>
     public static Color Accent => Current.Accent;

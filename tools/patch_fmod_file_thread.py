@@ -4,8 +4,8 @@ fmod-gdextension 6.1.0-4.5.0 reads banks on its own thread (GodotFileRunner::run
 each read it copies the handle's Ref<FileAccess>, reads, calls the request's done callback, and only then drops the copy.
 Once done has run, FMOD may close the file on another thread (godotFileClose), which drops the handle's own reference at
 the same moment. Godot's RefCounted::unreference locks the object's instance binding mutex when the count reaches one,
-while the other thread, at zero, destroys the object and that mutex. On the phone that ended in std::mutex::lock throwing
-and std::terminate after 53 minutes of play (FullGame-2026-11-14-090828.ips).
+while the other thread, at zero, destroys the object and that mutex, causing std::mutex::lock to throw and call
+std::terminate during long play sessions.
 
 The release library is prebuilt and FMOD's SDK is behind a login, so this changes two instructions instead of rebuilding:
 the reference taken for the copy becomes a no-op, and the drop after done branches straight back to the loop. That is
