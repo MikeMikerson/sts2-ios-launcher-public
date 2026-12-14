@@ -147,6 +147,19 @@ public sealed class PhoneGraphicsSettingsTests : IDisposable
     }
 
     [Fact]
+    public void AdaptLayoutRoundTripsAndDefaultsOnForLegacyFiles()
+    {
+        var desktop = Defaults with { AdaptLayout = false };
+        Assert.Equal(BatteryPreset.Maximum, desktop.Preset);
+        desktop.Save(SettingsFile);
+        Assert.Equal(desktop, PhoneGraphicsSettings.Load(SettingsFile));
+        Assert.False(JsonDocument.Parse(File.ReadAllText(SettingsFile)).RootElement.GetProperty("adaptLayout").GetBoolean());
+
+        File.WriteAllText(SettingsFile, "{\"resolution\":\"low\"}");
+        Assert.True(PhoneGraphicsSettings.Load(SettingsFile).AdaptLayout);
+    }
+
+    [Fact]
     public void GameStartReloadsLauncherSettingsWhenMsaaAlreadyCleared()
     {
         var initial = Defaults with { MsaaCleared = true };

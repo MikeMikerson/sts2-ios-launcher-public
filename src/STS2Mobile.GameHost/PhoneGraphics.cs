@@ -63,6 +63,7 @@ public sealed partial class PhoneGraphics : Node
             _settings = PhoneGraphicsSettings.Load(_path).NormalizeForGameLaunch();
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
             PhoneHaptics.Enabled = _settings.HapticsEnabled;
+            PortraitLayout.AdaptLandscape = _settings.AdaptLayout;
             _appliedFactor = DevicePower.RenderScale();
             GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));
             GetTree().Root.WindowInput += OnWindowInput;
@@ -131,6 +132,7 @@ public sealed partial class PhoneGraphics : Node
                 error => GD.PushError("Phone graphics not saved: " + error.Message));
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
             PhoneHaptics.Enabled = _settings.HapticsEnabled;
+            PortraitLayout.AdaptLandscape = _settings.AdaptLayout;
             if (_settings != previous) GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));
             _gameRunning = true;
             _portraitLayout.Attach(GetTree(), _settings.StartInPortrait);
@@ -264,6 +266,16 @@ public sealed partial class PhoneGraphics : Node
                 },
                 out _, out _screenFitRow, out _screenFitDivider,
                 subtitle: "Landscape only. Safe Area clears the notch; Full Screen fills the display.");
+            index = AddRow(content, template, divider, index, "Adapt Layout for Smaller Screens", () => OffOn,
+                () => _settings.AdaptLayout ? 1 : 0,
+                choice =>
+                {
+                    Store(_settings with { AdaptLayout = choice == 1 });
+                    _portraitLayout.ApplyImmediate();
+                    PhoneHaptics.Selection();
+                },
+                out _, out _, out _,
+                subtitle: "Landscape only. Larger cards, a compact top bar and bigger touch targets.");
             index = AddRow(content, template, divider, index, "In-Game Haptics", () => OffOn,
                 () => _settings.HapticsEnabled ? 1 : 0,
                 choice =>
@@ -387,6 +399,7 @@ public sealed partial class PhoneGraphics : Node
         if (settings == _settings) return;
         _settings = settings;
         PhoneHaptics.Enabled = _settings.HapticsEnabled;
+        PortraitLayout.AdaptLandscape = _settings.AdaptLayout;
         try
         {
             _settings.Save(_path);
