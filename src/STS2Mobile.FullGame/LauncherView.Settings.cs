@@ -18,6 +18,7 @@ public sealed partial class LauncherView
     public event Action<bool>? StartInPortraitSelected;
     public event Action<ScreenFit>? ScreenFitSelected;
     public event Action? HapticsToggled;
+    public event Action? AdaptLayoutToggled;
     public event Action<int>? BatteryPresetSelected;
     public event Action<int>? RenderResolutionSelected;
     public event Action? LowerIdleFrameRateToggled;
@@ -60,6 +61,16 @@ public sealed partial class LauncherView
             graphics.ScreenFit == ScreenFit.FullScreen ? 1 : 0,
             index => ScreenFitSelected?.Invoke(SettingsScreen.ScreenFitForIndex(index)),
             help: SettingsScreen.ScreenFitHelp(graphics)));
+        displayRows.AddChild(LauncherControls.InsetDivider(32));
+        displayRows.AddChild(LauncherControls.MakeToggleRow(
+            SettingsScreen.AdaptLayoutButton,
+            SettingsScreen.AdaptLayoutButton,
+            SettingsScreen.AdaptLayoutSubtitle,
+            graphics.AdaptLayout,
+            icon: null, iconWell: null, iconGlyph: null,
+            () => AdaptLayoutToggled?.Invoke(),
+            out var adaptLayoutBtn));
+        _dynamicButtons.Add(adaptLayoutBtn);
         displayRows.AddChild(LauncherControls.InsetDivider(32));
         displayRows.AddChild(LauncherControls.MakeToggleRow(
             SettingsScreen.HapticsButton,

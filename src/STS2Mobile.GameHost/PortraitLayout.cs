@@ -97,6 +97,10 @@ internal sealed class PortraitLayout
     private readonly HashSet<ulong> _wiredMenuLabels = new();
     private readonly HashSet<ulong> _portraitSettings = new();
     private readonly LandscapeCombatLayout _landscapeCombat = new();
+
+    // Local patch: "Adapt layout for smaller screens". Off, landscape keeps the game's own desktop layout.
+    internal static bool AdaptLandscape { get; set; } = true;
+
     private readonly LandscapeTopBarLayout _landscapeTopBar = new();
     private readonly LandscapeMapLegendLayout _landscapeMap = new();
     private readonly LandscapeRewardLayout _landscapeRewards = new();
@@ -283,7 +287,7 @@ internal sealed class PortraitLayout
         {
             Window? root = _tree != null && GodotObject.IsInstanceValid(_tree.Root) ? _tree.Root : null;
             if (SafeAreaCanvas.IsPortrait && _between.LayoutOnAdd(added, root)) _needsRestore = true;
-            else if (!SafeAreaCanvas.IsPortrait)
+            else if (!SafeAreaCanvas.IsPortrait && AdaptLandscape)
             {
                 float relicsBottom = _landscapeTopBar.CurrentRelicsBottomY();
                 if (_landscapeBetween.LayoutOnAdd(added, root, relicsBottom)) _landscapeNeedsRestore = true;
@@ -321,6 +325,7 @@ internal sealed class PortraitLayout
         if (_tree == null || !GodotObject.IsInstanceValid(_tree.Root)) return;
         if (!SafeAreaCanvas.IsPortrait)
         {
+            if (!AdaptLandscape) return;
             _landscapeTopBar.OnProcessFrame();
             float relicsBottom = _landscapeTopBar.CurrentRelicsBottomY();
             _landscapeCombat.OnProcessFrame(_tree, relicsBottom);
@@ -359,7 +364,7 @@ internal sealed class PortraitLayout
             _between.OnFramePreDraw(_tree.Root);
             _combat.OnFramePreDraw(_tree);
         }
-        else
+        else if (AdaptLandscape)
         {
             _landscapeCombat.OnFramePreDraw(_tree);
             _landscapeBetween.OnFramePreDraw(_tree.Root);
@@ -410,6 +415,21 @@ internal sealed class PortraitLayout
         if (_tree == null || !GodotObject.IsInstanceValid(_tree.Root)) return;
         PruneDeadInstances();
         bool portrait = SafeAreaCanvas.IsPortrait;
+        if (!portrait && !AdaptLandscape)
+        {
+            if (_needsRestore)
+            {
+                RestoreLandscapeFromPhone();
+                RestoreLandscape(_tree.Root);
+                _needsRestore = false;
+            }
+            if (_landscapeNeedsRestore)
+            {
+                RestoreLandscapeFromPhone();
+                _landscapeNeedsRestore = false;
+            }
+            return;
+        }
         if (!portrait)
         {
             if (_needsRestore)
