@@ -48,8 +48,9 @@ public static class SteamNetworkPolicy
         // Alibaba Cloud OSS (Singapore and Hong Kong, transfer acceleration)
         "steamcloud-sgp.oss-accelerate.aliyuncs.com",
         "steamcloud-hkg.oss-accelerate.aliyuncs.com",
-        // Akamai
-        "steamusercontent-a.akamaihd.net"
+        // Akamai and Steam CDN
+        "steamusercontent-a.akamaihd.net",
+        "cdn.steamusercontent.com"
     ];
 
     public static bool IsAllowedHost(string? host)
@@ -77,13 +78,14 @@ public static class SteamNetworkPolicy
     }
 
     /// <summary>A Steam Cloud storage address, over HTTPS on port 443. See <see cref="CloudStorageHosts"/> and <see cref="CloudStorageAccess"/>.</summary>
-    public static bool IsCloudStorage(Uri? uri)
+    public static bool IsCloudStorage(Uri? uri, bool allowOtherHosts = false)
     {
         return uri is { IsAbsoluteUri: true } && uri.Scheme == "https" && uri.Port == 443 &&
-            string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment) && IsCloudStorageHost(uri.IdnHost);
+            string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment) && IsCloudStorageHost(uri.IdnHost, allowOtherHosts);
     }
 
-    public static bool IsCloudStorageHost(string host) =>
+    public static bool IsCloudStorageHost(string host, bool allowOtherHosts = false) =>
+        (allowOtherHosts && Uri.CheckHostName(host) == UriHostNameType.Dns && !IPAddress.TryParse(host, out _)) ||
         CloudStorageExactHosts.Contains(host, StringComparer.Ordinal) ||
         CloudStorageHosts.Any(pattern => pattern.IsMatch(host));
 

@@ -14,18 +14,18 @@ public static class SteamHttpClient
     }
 
     /// <summary>For downloading the player's cloud files only; see <see cref="SteamOnlyHandler.ForCloudDownloads"/>.</summary>
-    public static HttpClient CreateForCloudDownloads(TimeSpan? timeout = null)
+    public static HttpClient CreateForCloudDownloads(TimeSpan? timeout = null, bool allowOtherHosts = false)
     {
-        return new HttpClient(SteamOnlyHandler.ForCloudDownloads())
+        return new HttpClient(SteamOnlyHandler.ForCloudDownloads(allowOtherHosts))
         {
             Timeout = timeout ?? DefaultTimeout
         };
     }
 
     /// <summary>For sending the player's cloud files only, after they confirm it; see <see cref="SteamOnlyHandler.ForCloudUploads"/>.</summary>
-    public static HttpClient CreateForCloudUploads(TimeSpan? timeout = null)
+    public static HttpClient CreateForCloudUploads(TimeSpan? timeout = null, bool allowOtherHosts = false)
     {
-        return new HttpClient(SteamOnlyHandler.ForCloudUploads())
+        return new HttpClient(SteamOnlyHandler.ForCloudUploads(allowOtherHosts))
         {
             Timeout = timeout ?? DefaultTimeout
         };

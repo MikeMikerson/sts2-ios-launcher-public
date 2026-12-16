@@ -32,6 +32,17 @@ public sealed class CloudUploadPolicyTests : IDisposable
     }
 
     [Fact]
+    public async Task OptInAllowsOtherHostsForUploadOnly()
+    {
+        var transport = new RecordingTransport();
+        using var client = new HttpClient(new SteamOnlyHandler(transport, CloudStorageAccess.Upload, allowOtherCloudHosts: true));
+        using var response = await client.PutAsync("https://other.example.com/a", new ByteArrayContent([1]));
+        Assert.Equal(1, transport.Calls);
+        await Assert.ThrowsAsync<NetworkPolicyException>(() => client.GetAsync("https://other.example.com/a"));
+        await Assert.ThrowsAsync<NetworkPolicyException>(() => client.PutAsync("https://127.0.0.1/a", new ByteArrayContent([1])));
+    }
+
+    [Fact]
     public async Task PostReachesCloudStorage()
     {
         using var response = await _client.PostAsync(CloudFile, new ByteArrayContent([1]));

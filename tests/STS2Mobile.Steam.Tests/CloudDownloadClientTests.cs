@@ -59,6 +59,17 @@ public sealed class CloudDownloadClientTests : IDisposable
     }
 
     [Fact]
+    public async Task OptInAllowsOtherHostsForCloudDownloadsOnly()
+    {
+        var transport = new RecordingTransport();
+        using var client = new HttpClient(new SteamOnlyHandler(transport, CloudStorageAccess.Download, allowOtherCloudHosts: true));
+        using var response = await client.GetAsync("https://other.example.com/a");
+        Assert.Equal(1, transport.Calls);
+        await Assert.ThrowsAsync<NetworkPolicyException>(() => client.GetAsync("http://other.example.com/a"));
+        await Assert.ThrowsAsync<NetworkPolicyException>(() => client.DeleteAsync("https://other.example.com/a"));
+    }
+
+    [Fact]
     public async Task HostHeaderOverrideIsRefused()
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, CloudFile);

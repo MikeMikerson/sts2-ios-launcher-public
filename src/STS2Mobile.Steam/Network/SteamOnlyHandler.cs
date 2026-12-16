@@ -7,24 +7,28 @@ namespace STS2Mobile.Steam.Network;
 public sealed class SteamOnlyHandler : DelegatingHandler
 {
     private readonly CloudStorageAccess _cloudStorage;
+    private readonly bool _allowOtherCloudHosts;
 
     public SteamOnlyHandler() : this(CreateTransport()) { }
 
     // Internal injection allows tests to run without contacting any server.
-    internal SteamOnlyHandler(HttpMessageHandler transport, CloudStorageAccess cloudStorage = CloudStorageAccess.None) : base(transport) =>
+    internal SteamOnlyHandler(HttpMessageHandler transport, CloudStorageAccess cloudStorage = CloudStorageAccess.None, bool allowOtherCloudHosts = false) : base(transport)
+    {
         _cloudStorage = cloudStorage;
+        _allowOtherCloudHosts = allowOtherCloudHosts;
+    }
 
     /// <summary>
     /// The one handler that may also GET from Steam Cloud's storage hosts
     /// (<see cref="SteamNetworkPolicy.IsCloudStorage"/>). Every other rule still applies.
     /// </summary>
-    internal static SteamOnlyHandler ForCloudDownloads() => new(CreateTransport(), CloudStorageAccess.Download);
+    internal static SteamOnlyHandler ForCloudDownloads(bool allowOtherHosts = false) => new(CreateTransport(), CloudStorageAccess.Download, allowOtherHosts);
 
     /// <summary>
     /// The one handler that may PUT or POST to Steam Cloud's storage hosts, and that refuses every other method
     /// (<see cref="CloudStorageAccess.Upload"/>). Every other rule still applies.
     /// </summary>
-    internal static SteamOnlyHandler ForCloudUploads() => new(CreateTransport(), CloudStorageAccess.Upload);
+    internal static SteamOnlyHandler ForCloudUploads(bool allowOtherHosts = false) => new(CreateTransport(), CloudStorageAccess.Upload, allowOtherHosts);
 
     private static SocketsHttpHandler CreateTransport() => new()
     {
@@ -53,13 +57,13 @@ public sealed class SteamOnlyHandler : DelegatingHandler
         switch (_cloudStorage)
         {
             case CloudStorageAccess.Download:
-                if (!(request.Method == HttpMethod.Get && SteamNetworkPolicy.IsCloudStorage(request.RequestUri)))
+                if (!(request.Method == HttpMethod.Get && SteamNetworkPolicy.IsCloudStorage(request.RequestUri, _allowOtherCloudHosts)))
                     SteamNetworkPolicy.RequireAllowed(request.RequestUri);
                 break;
             case CloudStorageAccess.Upload:
                 if (request.Method != HttpMethod.Put && request.Method != HttpMethod.Post)
                     throw new NetworkPolicyException(NetworkPolicyFailure.Method, SteamNetworkPolicy.DescribeDestination(request.RequestUri));
-                if (!SteamNetworkPolicy.IsCloudStorage(request.RequestUri))
+                if (!SteamNetworkPolicy.IsCloudStorage(request.RequestUri, _allowOtherCloudHosts))
                     SteamNetworkPolicy.RequireAllowed(request.RequestUri);
                 break;
             default:

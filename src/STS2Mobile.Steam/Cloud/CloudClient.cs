@@ -29,21 +29,23 @@ public sealed class CloudClient : IDisposable
     private readonly HttpClient _uploads;
     private readonly Func<TimeSpan, CancellationToken, Task> _wait;
     private readonly TimeSpan _singleCheckTimeout;
+    private readonly bool _allowOtherHosts;
 
-    public CloudClient(SteamConnection connection, ILogger logger)
-        : this(new ConnectionCloudCalls(connection), SteamHttpClient.CreateForCloudDownloads(TransferTimeout),
-            SteamHttpClient.CreateForCloudUploads(TransferTimeout), logger, Task.Delay)
+    public CloudClient(SteamConnection connection, ILogger logger, bool allowOtherHosts = false)
+        : this(new ConnectionCloudCalls(connection), SteamHttpClient.CreateForCloudDownloads(TransferTimeout, allowOtherHosts),
+            SteamHttpClient.CreateForCloudUploads(TransferTimeout, allowOtherHosts), logger, Task.Delay, allowOtherHosts: allowOtherHosts)
     { }
 
     // Internal injection allows tests to run without contacting Steam.
     internal CloudClient(ICloudCalls calls, HttpClient downloads, HttpClient uploads, ILogger logger,
-        Func<TimeSpan, CancellationToken, Task> wait, TimeSpan? singleCheckTimeout = null)
+        Func<TimeSpan, CancellationToken, Task> wait, TimeSpan? singleCheckTimeout = null, bool allowOtherHosts = false)
     {
         _calls = calls;
         _downloads = downloads;
         _uploads = uploads;
         _logger = logger;
         _wait = wait;
+        _allowOtherHosts = allowOtherHosts;
         _singleCheckTimeout = singleCheckTimeout ?? SingleCheckTimeout;
     }
 
@@ -378,7 +380,7 @@ public sealed class CloudClient : IDisposable
     private void LogRefusal(string transfer, string url)
     {
         Uri? destination = Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) ? parsed : null;
-        if (SteamNetworkPolicy.IsCloudStorage(destination)) return;
+        if (SteamNetworkPolicy.IsCloudStorage(destination, _allowOtherHosts)) return;
         if (SteamNetworkPolicy.DescribeRefusal(destination) is { } refusal)
             _logger.Info(Tag, $"The {transfer} destination is outside the Steam network policy: " + refusal);
     }
