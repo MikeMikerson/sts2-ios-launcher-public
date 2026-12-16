@@ -14,6 +14,7 @@ public sealed partial class LauncherView
     private VBoxContainer _settingsSection = null!;
 
     public event Action? SettingsRequested;
+    public event Action? CloudHostAllowlistToggled;
     public event Action<LauncherAppearanceMode>? AppearanceSelected;
     public event Action<bool>? StartInPortraitSelected;
     public event Action<ScreenFit>? ScreenFitSelected;
@@ -31,7 +32,7 @@ public sealed partial class LauncherView
         return [_settingsSection];
     }
 
-    public void ShowSettings(LauncherAppearanceMode appearance, PhoneGraphicsSettings graphics, double appliedFactor, int? preserveScroll = null)
+    public void ShowSettings(LauncherAppearanceMode appearance, PhoneGraphicsSettings graphics, double appliedFactor, int? preserveScroll = null, bool cloudAllowlistEnabled = true)
     {
         _dynamicButtons.Clear();
         ClearChildren(_settingsSection);
@@ -109,9 +110,19 @@ public sealed partial class LauncherView
         _dynamicButtons.Add(hotBtn);
         _settingsSection.AddChild(perfGroup);
 
+        var cloudGroup = LauncherControls.Section("Steam Cloud", out var cloudRows,
+            "Turning this off permits cloud transfers to other HTTPS hosts returned by Steam. Only turn it off if you trust the destination.");
+        cloudRows.AddChild(LauncherControls.MakeToggleRow(
+            "Restrict cloud storage hosts", "Restrict cloud storage hosts",
+            "Allow only known Steam Cloud storage hosts", cloudAllowlistEnabled,
+            icon: null, iconWell: null, iconGlyph: null,
+            () => CloudHostAllowlistToggled?.Invoke(), out var cloudBtn));
+        _dynamicButtons.Add(cloudBtn);
+        _settingsSection.AddChild(cloudGroup);
+
         Show(null, "", form: false, navTitle: SettingsScreen.Heading, visible: [_settingsSection, _back],
             logOverride: SettingsScreen.Summary(appearance, graphics), preserveScroll: preserveScroll);
-        _lastDynamicRebuild = () => ShowSettings(appearance, graphics, appliedFactor);
+        _lastDynamicRebuild = () => ShowSettings(appearance, graphics, appliedFactor, cloudAllowlistEnabled: cloudAllowlistEnabled);
     }
 
     private MarginContainer MakePickerBlock(

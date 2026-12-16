@@ -278,7 +278,7 @@ This section is for anyone who wants to check the claims above. Each point names
 ### What the app connects to
 
 Without code mods, every connection the app makes goes through a policy in the code that allows only HTTPS or
-WSS on port 443 to named hosts, and refuses IP addresses, redirects, proxies, cookies and overridden Host headers
+WSS on port 443 to named hosts (with an optional exception for Steam Cloud storage hosts), and refuses IP addresses, redirects, proxies, cookies and overridden Host headers
 (`src/STS2Mobile.Steam/Network`, `src/STS2Mobile.Platform/GameNetworkPolicy.cs`). The allowed destinations:
 
 - **Steam**: sign-in, the ownership check, the game download (from `steamcontent.com`), Steam Cloud, the Steam
@@ -287,7 +287,9 @@ WSS on port 443 to named hosts, and refuses IP addresses, redirects, proxies, co
   for each file):
   only when you press Get or Send. The client that uploads to it can only write, never read or delete. A
   Send may still remove a cloud file the iPhone no longer has (such as a finished run's save), through Steam's
-  own cloud API over the signed-in connection, never through the storage hosts.
+  own cloud API over the signed-in connection, never through the storage hosts. Settings can disable the cloud
+  storage host allowlist if Steam returns another host; this permits cloud transfers to other HTTPS hosts and
+  should only be used if you trust the destination.
 - **Mega Crit's and Steam's websites**, for the game's own web requests.
 - **A mod relay**, after you approve the host named by the imported mod.
 

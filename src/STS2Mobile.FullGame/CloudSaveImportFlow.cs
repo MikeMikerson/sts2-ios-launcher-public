@@ -109,7 +109,8 @@ public sealed class CloudSaveImportFlow
         connection.SuspendIdleTimeout();
         try
         {
-            using var cloud = new CloudClient(connection, GodotSteamLogger.Instance);
+            using var cloud = new CloudClient(connection, GodotSteamLogger.Instance,
+                CloudStorageSettings.Read(ProjectSettings.GlobalizePath("user://launcher")));
             var downloader = new CloudSaveDownloader(cloud);
             List<CloudFileInfo> saves;
             try
