@@ -23,8 +23,8 @@ internal sealed partial class LandscapeArchiveLayout
     {
         PortraitSubmenuLayout.CompendiumTypeName,
         PortraitSubmenuLayout.CardLibraryTypeName,
-        Ns + "RelicCollection.NRelicCollection",
-        Ns + "PotionLab.NPotionLab",
+        PortraitSubmenuLayout.RelicCollectionTypeName,
+        PortraitSubmenuLayout.PotionLabTypeName,
         PortraitSubmenuLayout.BestiaryTypeName,
         PortraitSubmenuLayout.StatsTypeName,
         PortraitSubmenuLayout.RunHistoryTypeName,
@@ -56,8 +56,7 @@ internal sealed partial class LandscapeArchiveLayout
     // clear, while the tutorial is open.
     private const float ReminderLiftOverTutorial = 40f + 58f + 12f;
 
-    // The compendium's descriptions are drawn at 8.3 points; 1.33 makes them 11.
-    private const float CompendiumScale = 1.33f;
+    private const float MaxCompendiumScale = 1.18f;
 
     // Text is checked when a screen is shown and every half second while it is, as its content fills in.
     private const int TextPassFrames = 30;
@@ -70,8 +69,6 @@ internal sealed partial class LandscapeArchiveLayout
     private readonly Dictionary<ulong, (bool HadOverride, int Separation)> _separations = new();
     private readonly HashSet<ulong> _hitTargets = new();
     private readonly HashSet<ulong> _hitHolders = new();
-    // The back buttons' places as the game set them (show, hide) and as moved here.
-    private readonly Dictionary<ulong, (Vector2 GameShow, Vector2 GameHide, Vector2 Show)> _backButtons = new();
     private readonly Dictionary<ulong, int> _shownFrames = new();
     private readonly HashSet<ulong> _tutorials = new();
 
@@ -103,16 +100,28 @@ internal sealed partial class LandscapeArchiveLayout
                 continue;
             }
             string name = screen.GetType().FullName!;
+            if (safe.IsDesktopSized && name is not (PortraitSubmenuLayout.CardLibraryTypeName or PortraitSubmenuLayout.BestiaryTypeName
+                or PortraitSubmenuLayout.TimelineTypeName))
+                continue;
             if (InsetScreens.Contains(name)) InsetScreen(screen, safe);
-            if (name == PortraitSubmenuLayout.CardLibraryTypeName) LayoutCardLibrary(screen);
-            if (name == PortraitSubmenuLayout.CompendiumTypeName) LayoutCompendium(screen);
-            if (name == PortraitSubmenuLayout.BestiaryTypeName) KeepStampInside(screen, safe);
-            if (name == PortraitSubmenuLayout.TimelineTypeName) KeepReminderClearOfTutorial(screen);
-            KeepBackButtons(screen, safe);
+            if (name == PortraitSubmenuLayout.CardLibraryTypeName) LayoutCardLibrary(screen, safe);
+            if (name == PortraitSubmenuLayout.CompendiumTypeName) LayoutCompendium(screen, safe);
+            if (name == PortraitSubmenuLayout.RelicCollectionTypeName &&
+                screen.GetNodeOrNull<Control>("ScreenContents/Content/Relics") is { } categories)
+            {
+                float width = Math.Clamp(MathF.Floor((safe.Width - 520f) / 10f), 68f, safe.TouchTarget);
+                PortraitSubmenuLayout.LayoutRelicEntries(categories, width, safe.TouchTarget, c => Capture(c));
+            }
+            if (name == PortraitSubmenuLayout.BestiaryTypeName) LayoutBestiary(screen, safe);
+            if (name == PortraitSubmenuLayout.TimelineTypeName)
+            {
+                KeepReminderClearOfTutorial(screen);
+                LayoutEpoch(screen, safe);
+            }
 
             int frames = _shownFrames.GetValueOrDefault(id) + 1;
             _shownFrames[id] = frames;
-            if (frames == 2 || frames % TextPassFrames == 0) MakeReadable(screen);
+            if (frames == 2 || frames % TextPassFrames == 0) MakeReadable(screen, safe);
         }
     }
 
@@ -124,10 +133,6 @@ internal sealed partial class LandscapeArchiveLayout
         LandscapeSafeArea.RestoreRichFontSizes(_richFontSizes);
         LandscapeSafeArea.RestoreFontLimits(_fontLimits);
         RestoreSeparations();
-        foreach ((ulong id, (Vector2 gameShow, Vector2 gameHide, _)) in _backButtons)
-            if (GodotObject.InstanceFromId(id) is Control back && GodotObject.IsInstanceValid(back))
-                SetPlaces(back, gameShow, gameHide);
-        _backButtons.Clear();
         foreach ((ulong id, PortraitControlSnapshot snap) in _snapshots)
             if (GodotObject.InstanceFromId(id) is Control control && GodotObject.IsInstanceValid(control))
                 snap.Restore(control);
@@ -146,7 +151,6 @@ internal sealed partial class LandscapeArchiveLayout
         LandscapeSafeArea.PruneSnapshots(_snapshots);
         foreach (HashSet<ulong> set in new[] { _screens, _hitTargets, _hitHolders, _tutorials })
             set.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
-        foreach (ulong id in _backButtons.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList()) _backButtons.Remove(id);
         foreach (ulong id in _shownFrames.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList()) _shownFrames.Remove(id);
         PruneCardLibraries();
     }
@@ -170,13 +174,14 @@ internal sealed partial class LandscapeArchiveLayout
     /// The compendium's illustrated buttons fit their descriptions to their boxes, so larger text would be cut off: the
     /// buttons are drawn larger instead, about the screen's middle.
     /// </summary>
-    private void LayoutCompendium(Control screen)
+    private void LayoutCompendium(Control screen, LandscapeSafeBounds safe)
     {
         if (screen.GetNodeOrNull<Control>("MarginContainer") is not { } buttons) return;
         Capture(buttons);
         Vector2 pivot = buttons.Size * 0.5f;
         if (buttons.PivotOffset != pivot) buttons.PivotOffset = pivot;
-        var scale = new Vector2(CompendiumScale, CompendiumScale);
+        float compendiumScale = LandscapeLayoutMath.ScaleForPhone(1.0f, MaxCompendiumScale, safe.PhoneScaleFactor);
+        var scale = new Vector2(compendiumScale, compendiumScale);
         if (buttons.Scale != scale) buttons.Scale = scale;
     }
 
@@ -191,12 +196,63 @@ internal sealed partial class LandscapeArchiveLayout
         reminder.OffsetTop = top;
     }
 
-    /// <summary>
-    /// The stable build's unfinished bestiary has an "Under Construction" stamp that starts above the top of the canvas,
-    /// so its first word is cut off: it moves down until it starts at the safe top.
-    /// </summary>
-    private void KeepStampInside(Control screen, LandscapeSafeBounds safe)
+    private static readonly string[] EpochArt =
+        ["StoryNav", "Header", "Mask", "Chains", "VfxPivot", "NextChapterButton", "PrevChapterButton"];
+
+    private void LayoutEpoch(Control timeline, LandscapeSafeBounds safe)
     {
+        if (timeline.GetNodeOrNull<Control>("EpochInspectScreen") is not { } detail) return;
+        // The chapter transition animates offsets relative to these anchors.
+        const float anchor = 0.43f;
+        foreach (string name in EpochArt)
+        {
+            if (detail.GetNodeOrNull<Control>(name) is not { } part || Math.Abs(part.AnchorTop - anchor) < 0.001f) continue;
+            Capture(part);
+            part.SetAnchor(Side.Top, anchor, keepOffset: true);
+            part.SetAnchor(Side.Bottom, anchor, keepOffset: true);
+        }
+        if (!detail.IsVisibleInTree() || detail.GetNodeOrNull<RichTextLabel>("FancyText") is not { } story ||
+            detail.GetNodeOrNull<Control>("CloseButton") is not { } close ||
+            detail.GetNodeOrNull<Label>("CloseButton/CloseLabel") is not { } label ||
+            detail.GetNodeOrNull<Control>("UnlockInfo") is not { } summary) return;
+
+        float center = safe.CenterX - detail.GlobalPosition.X;
+        float footer = Math.Min(detail.Size.Y - 160f + close.Size.Y / 2f,
+            safe.Bottom - detail.GlobalPosition.Y - safe.TouchTarget / 2f);
+        float textTop = detail.Size.Y * anchor + 84f;
+        float width = safe.Width - 96f;
+        float summaryWidth = width - 2f * (close.Size.X + 16f);
+        if (!safe.IsDesktopSized)
+        {
+            int font = (int)safe.ReadableFontUnits;
+            _fontLimits.TryAdd(story.GetInstanceId(), (story.Get("MinFontSize").AsInt32(), story.Get("MaxFontSize").AsInt32()));
+            if (story.Get("MaxFontSize").AsInt32() != font) story.Set("MaxFontSize", font);
+            // Close compresses vertically as it fades out. Measuring that scale would enlarge the next label tenfold.
+            LandscapeSafeArea.SetFontSize(label, font, _fontSizes);
+        }
+        Place(story, center - width / 2f, textTop, width, Math.Max(1f, footer - safe.TouchTarget / 2f - textTop - 8f));
+        Place(summary, center - summaryWidth / 2f, footer - 34f, summaryWidth, 68f);
+
+        Capture(close);
+        bool enabled = close.GetType().GetProperty("IsEnabled", InstAll)?.GetValue(close) is true;
+        Vector2 position = new(center + width / 2f - close.Size.X, enabled ? footer - close.Size.Y / 2f : close.Position.Y);
+        if (close.Position.DistanceSquaredTo(position) > 0.25f) close.Position = position;
+        if (enabled) LandscapeSafeArea.EnsureHitPad(close, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
+    }
+
+    private void LayoutBestiary(Control screen, LandscapeSafeBounds safe)
+    {
+        PortraitSubmenuLayout.SizeBestiaryFilters(screen, safe.TouchTarget, c => Capture(c));
+        if (screen.GetNodeOrNull<Control>("Sidebar") is { } sidebar &&
+            sidebar.GetNodeOrNull<Control>("Content/BestiaryList") is { } list)
+            PortraitSubmenuLayout.SizeBestiaryEntries(screen, sidebar, list, safe.TouchTarget, c => Capture(c));
+        if (screen.GetNodeOrNull<Control>("ModeButton") is { } mode)
+        {
+            // The actions panel grows equally above and below the middle of the screen.
+            float modeTop = mode.Position.Y + (mode.Size.Y - safe.TouchTarget) / 2f;
+            float available = 2f * (modeTop - 12f) - screen.Size.Y;
+            PortraitSubmenuLayout.SizeBestiaryMoves(screen, safe.TouchTarget, available, c => Capture(c));
+        }
         if (screen.FindChild("ConstructionLabel", recursive: true, owned: false) is not Control stamp || !stamp.IsVisibleInTree()) return;
         // The stamp is drawn turned, so its top is the highest of its four corners, not its position.
         Transform2D transform = stamp.GetGlobalTransform();
@@ -210,50 +266,20 @@ internal sealed partial class LandscapeArchiveLayout
         stamp.OffsetBottom += above / scale;
     }
 
-    /// <summary>
-    /// The game slides a back button to a place it works out from the window (<c>_showPos</c>, on the canvas), so it does
-    /// not move with its screen: its places move right by the safe inset. The game works them out again when the window
-    /// changes, which a place other than the one set here shows.
-    /// </summary>
-    private void KeepBackButtons(Control screen, LandscapeSafeBounds safe)
-    {
-        foreach (Control back in screen.GetChildren().OfType<Control>().Where(c => c.GetType().Name == "NBackButton"))
-        {
-            if (back.GetType().GetField("_showPos", InstAll)?.GetValue(back) is not Vector2 show ||
-                back.GetType().GetField("_hidePos", InstAll)?.GetValue(back) is not Vector2 hide) continue;
-            ulong id = back.GetInstanceId();
-            if (!_backButtons.TryGetValue(id, out var kept) || show != kept.Show)
-                kept = (show, hide, show);
-            var shift = new Vector2(safe.Left, 0f);
-            Vector2 placed = kept.GameShow + shift;
-            if (placed == show && _backButtons.ContainsKey(id)) continue;
-            _backButtons[id] = (kept.GameShow, kept.GameHide, placed);
-            SetPlaces(back, placed, kept.GameHide + shift);
-        }
-    }
-
-    /// <summary>Sets a corner button's places, and puts it at the one it belongs at unless it is sliding.</summary>
-    private static void SetPlaces(Control button, Vector2 show, Vector2 hide)
-    {
-        Type type = button.GetType();
-        type.GetField("_showPos", InstAll)?.SetValue(button, show);
-        type.GetField("_hidePos", InstAll)?.SetValue(button, hide);
-        if (type.GetField("_moveTween", InstAll)?.GetValue(button) is Tween tween && tween.IsValid() && tween.IsRunning()) return;
-        Vector2 target = type.GetField("_isEnabled", InstAll)?.GetValue(button) is true ? show : hide;
-        if (button.GlobalPosition.DistanceSquaredTo(target) > 1f) button.GlobalPosition = target;
-    }
-
     /// <summary>Raises the screen's text to 11 pt, cards left out, and gives its lone small buttons 44 pt touch areas.</summary>
-    private void MakeReadable(Control screen)
+    private void MakeReadable(Control screen, LandscapeSafeBounds safe)
     {
         foreach (Control control in Content(screen))
         {
+            if (!control.IsVisibleInTree() || control.GetParent() is Control parent &&
+                (parent.GetType().Name == "NCloseButton" || parent.GetType().Name == "NEpochInspectScreen" && control.Name == "FancyText"))
+                continue;
             if (control is Label or RichTextLabel)
-                LandscapeSafeArea.EnsureReadableLabel(control, _fontSizes, _richFontSizes, _fontLimits);
+                LandscapeSafeArea.EnsureReadableLabel(control, _fontSizes, _richFontSizes, _fontLimits, safe.ReadableFontUnits);
             else if (control is VBoxContainer box)
                 KeepStackedLinesApart(box);
             else if (PaddedButtons.Contains(control.GetType().Name) && control.IsVisibleInTree())
-                LandscapeSafeArea.EnsureHitPad(control, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(control, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
         }
     }
 

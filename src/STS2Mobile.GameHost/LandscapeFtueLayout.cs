@@ -19,6 +19,7 @@ internal sealed class LandscapeFtueLayout
     private const ulong SettleFrames = 2;
 
     private readonly HashSet<ulong> _ftues = new();
+    private readonly PhoneFtueLayout _phoneFtues = new();
     private readonly Dictionary<ulong, PortraitControlSnapshot> _snapshots = new();
     private readonly Dictionary<ulong, Vector2> _pivots = new();
     private readonly HashSet<ulong> _hitTargets = new();
@@ -29,6 +30,7 @@ internal sealed class LandscapeFtueLayout
 
     public bool Track(Node node)
     {
+        _phoneFtues.Track(node);
         if (node is not Control control || control.GetType().Namespace != FtueNamespace || !IsFtueRoot(control.GetType())) return false;
         _ftues.Add(control.GetInstanceId());
         return true;
@@ -47,9 +49,30 @@ internal sealed class LandscapeFtueLayout
     {
         if (_ftues.Count == 0) return;
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized && _snapshots.Count > 0) Restore();
         foreach (ulong id in _ftues)
         {
             if (GodotObject.InstanceFromId(id) is not Control ftue || !GodotObject.IsInstanceValid(ftue) || !ftue.IsVisibleInTree()) continue;
+            if (safe.IsDesktopSized)
+            {
+                if (ftue.FindChild("FtueConfirmButton", recursive: true, owned: false) is Control target)
+                    LandscapeSafeArea.PadPopupButton(target, safe.TouchTarget, _hitTargets, _hitHolders);
+                continue;
+            }
+            Rect2 bounds = new(safe.Left, safe.Top, safe.Width, safe.Height);
+            if (ftue.GetType().FullName == PortraitBetweenLayout.MapFtueTypeName)
+            {
+                if (PhoneFtueLayout.PlaceMap(ftue, bounds, Capture) is { } button)
+                    LandscapeSafeArea.EnsureHitPad(button, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
+                continue;
+            }
+            if (_phoneFtues.TryPlace(ftue, bounds, Capture))
+            {
+                if ((ftue.GetNodeOrNull<Control>("FtueConfirmButton") ??
+                    ftue.GetNodeOrNull<Control>("FtuePopup/FtueConfirmButton")) is { } confirm)
+                    LandscapeSafeArea.EnsureHitPad(confirm, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
+                continue;
+            }
             Control? arrow = ftue.GetNodeOrNull<Control>("Arrow");
             foreach (Control popup in ftue.GetChildren().OfType<Control>())
                 if (popup != arrow && popup.IsVisibleInTree() && popup.Size.X > 1f && popup.Size.Y > 1f)
@@ -73,7 +96,7 @@ internal sealed class LandscapeFtueLayout
         float current = Math.Max(Math.Abs(popup.Scale.Y), 0.01f);
         float parentScale = popup.GetParent() is Control parent ? Math.Max(parent.GetGlobalTransformWithCanvas().Scale.Y, 0.01f) : 1f;
         Vector2 gameSize = popup.Size * gameScale * parentScale;
-        float factor = LandscapeLayoutMath.MinReadableFontUnits / (drawnText * gameScale / current);
+        float factor = safe.ReadableFontUnits / (drawnText * gameScale / current);
         factor = Math.Min(factor, (safe.Right - safe.Left - 2f * EdgeMargin) / gameSize.X);
         factor = Math.Min(factor, (safe.Bottom - safe.Top - 2f * EdgeMargin) / gameSize.Y);
         factor = Math.Max(factor, 1f);
@@ -95,7 +118,7 @@ internal sealed class LandscapeFtueLayout
 
         foreach (Control button in popup.FindChildren("*", "", recursive: true, owned: false).OfType<Control>())
             if (button.GetType().Name.EndsWith("Button", StringComparison.Ordinal) && button.MouseFilter != Control.MouseFilterEnum.Ignore && button.IsVisibleInTree())
-                LandscapeSafeArea.EnsureHitPad(button, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(button, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
     }
 
     /// <summary>The popup's point nearest its arrow, so that growing keeps it beside what the arrow points at; else its centre.</summary>
@@ -136,6 +159,7 @@ internal sealed class LandscapeFtueLayout
 
     public void Restore()
     {
+        _phoneFtues.Restore();
         LandscapeSafeArea.RemoveHitPads(_hitTargets, _hitHolders);
         foreach ((ulong id, PortraitControlSnapshot snap) in _snapshots)
             if (GodotObject.InstanceFromId(id) is Control control && GodotObject.IsInstanceValid(control))

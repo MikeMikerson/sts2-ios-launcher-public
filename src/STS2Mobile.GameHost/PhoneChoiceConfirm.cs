@@ -43,9 +43,7 @@ internal sealed class PhoneChoiceConfirm
     private const BindingFlags InstAll = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private const BindingFlags StaticAll = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     private const float HomeBarMargin = 20f;
-    // In portrait the Buy bar and a card's title and rules share a band this tall over the shop.
-    private const float ShopDockHeight = 290f;
-    internal const float ButtonGap = 24f;
+    internal const float ButtonGap = 64f;
 
 
     private enum Kind { ChooseCard, ChooseRelic, Treasure, Grid }
@@ -82,7 +80,7 @@ internal sealed class PhoneChoiceConfirm
     private readonly MethodInfo? _slotOnSelected;
     private bool _failed;
 
-    // The shop: the selected slot, its contextual Buy button, and whether a press this frame landed on a slot or Buy button.
+    // The shop: the selected slot, its Buy button, and whether a press this frame landed on a slot or Buy button.
     private ulong _selectedSlot;
     private Button? _shopBuyButton;
     private ShopCardDetail? _shopCardDetail;
@@ -134,12 +132,14 @@ internal sealed class PhoneChoiceConfirm
     /// <summary>The selected shop slot, or null (for the proof runs).</summary>
     public static Control? SelectedSlot() => Instance != null && GodotObject.InstanceFromId(Instance._selectedSlot) is Control c && GodotObject.IsInstanceValid(c) ? c : null;
 
-    /// <summary>The contextual shop Buy button when visible, or null (for the proof runs).</summary>
+    /// <summary>The shop's Buy button when visible, or null (for the proof runs).</summary>
     public static Button? ShopBuyButton() =>
         Instance?._shopBuyButton is { } btn && GodotObject.IsInstanceValid(btn) && btn.IsVisibleInTree() ? btn : null;
 
-    /// <summary>In portrait, while the shop's Buy bar shows, the rest of its band: where a card's detail or an item's tips go.</summary>
-    public static UiRect? ShopDockSpace() => ShopBuyButton() != null && SafeAreaCanvas.IsPortrait ? Instance?._shopDockSpace : null;
+    public static UiRect? ShopDockSpace() => ShopBuyButton() != null ? Instance?._shopDockSpace : null;
+
+    internal static ShopCardDetail? ShopDetailFor(Control slot) =>
+        slot == SelectedSlot() && ShopBuyButton() != null ? Instance?._shopCardDetail : null;
 
     public void OnNodeAdded(Node node)
     {
@@ -310,7 +310,7 @@ internal sealed class PhoneChoiceConfirm
 
     private void UnwireItem(ulong pressId, ulong itemId)
     {
-        PhoneTouchStyle.RemoveOutline(GodotObject.InstanceFromId(itemId) as Node);
+        PhoneTouchStyle.RemoveOutline(GodotObject.InstanceFromId(itemId) as Node, exiting: true);
         if (!_wired.Remove(pressId, out Callable onPressed)) return;
         if (GodotObject.InstanceFromId(pressId) is Control press && GodotObject.IsInstanceValid(press) &&
             press.IsConnected("MousePressed", onPressed))
@@ -444,7 +444,7 @@ internal sealed class PhoneChoiceConfirm
     }
 
     /// <summary>The on-screen rects of the hover tips the game shows now (every tip set lives in NGame.HoverTipsContainer).</summary>
-    private static IEnumerable<Rect2> VisibleTipRects()
+    internal static IEnumerable<Rect2> VisibleTipRects(ulong ownerId = 0)
     {
         PropertyInfo? containerProp = typeof(NGame).GetProperty("HoverTipsContainer", InstAll);
         PropertyInfo? instanceProp = typeof(NGame).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
@@ -453,9 +453,12 @@ internal sealed class PhoneChoiceConfirm
         foreach (Node set in container.GetChildren())
         {
             if (set is not Control setControl || !setControl.IsVisibleInTree()) continue;
+            if (ownerId != 0 && (set.Get("_owner").AsGodotObject() is not Control owner || owner.GetInstanceId() != ownerId))
+                continue;
             foreach (Node part in set.GetChildren())
             {
-                if (part is Control c && c.IsVisibleInTree() && c.Size.X > 1f && c.Size.Y > 1f) yield return c.GetGlobalRect();
+                if (part is Control c && c.IsVisibleInTree() && c.Size.X > 1f && c.Size.Y > 1f && c.GetChildCount() != 0)
+                    yield return c.GetGlobalRect();
             }
         }
     }
@@ -610,7 +613,7 @@ internal sealed class PhoneChoiceConfirm
         CentreAt(choose, new Vector2(centre.X + total / 2f - size.X / 2f, centre.Y), size);
     }
 
-    private static Rect2 SafeCanvas(Control control)
+    internal static Rect2 SafeCanvas(Control control)
     {
         if (!SafeAreaCanvas.IsPortrait && control.GetWindow() is { } window)
         {
@@ -745,17 +748,23 @@ internal sealed class PhoneChoiceConfirm
             PhoneTouchStyle.RemoveOutline(slot.GetNodeOrNull<Control>("%Hitbox"));
         if (_shopBuyButton is { } buy && GodotObject.IsInstanceValid(buy))
             buy.QueueFree();
+        ClearShopDetail();
+        _shopBuyButton = null;
+        _shopBuySlotId = 0;
+        _shopBuyLabel = "";
+        _selectedSlot = 0;
+    }
+
+    private void ClearShopDetail()
+    {
         if (_shopCardDetail?.Panel is { } detail && GodotObject.IsInstanceValid(detail))
         {
+            _shopCardDetail.RestoreTips();
             detail.GetParent()?.RemoveChild(detail);
             detail.QueueFree();
         }
         _shopCardDetail = null;
         _shopDockSpace = null;
-        _shopBuyButton = null;
-        _shopBuySlotId = 0;
-        _shopBuyLabel = "";
-        _selectedSlot = 0;
     }
 
     private bool IsSlotStocked(Control slot)
@@ -788,23 +797,29 @@ internal sealed class PhoneChoiceConfirm
         if (container == null || !GodotObject.IsInstanceValid(container)) return;
 
         (int cost, bool affordable) = ReadSlotPrice(slot);
-        string text = PhoneActionPlacement.FormatShopBuyLabel(cost, affordable, CurrentLanguage());
+        string text;
+        if (slot.GetType().Name == "NBlitzMerchantSlot")
+            text = _shopBuySlotId == slot.GetInstanceId() ? _shopBuyLabel : PhoneChooseButton.Text();
+        else
+            text = PhoneActionPlacement.FormatShopBuyLabel(cost, affordable, CurrentLanguage());
         bool portrait = SafeAreaCanvas.IsPortrait;
         Rect2 safe = SafeCanvas(slot);
-        float landscapeColumnWidth = Math.Max(180f, LandscapeLayoutMath.ShopDetailColumnWidth(safe.Size.X) - 48f);
+        LandscapeSafeBounds landscapeSafe = portrait || slot.GetWindow() is not { } win ? default : LandscapeSafeArea.Measure(win);
+        bool desktopLandscape = !portrait && landscapeSafe.IsDesktopSized;
+        float targetHeight = portrait ? LandscapeLayoutMath.MinTarget : landscapeSafe.TouchTarget;
+        float landscapeColumnWidth = Math.Max(180f, LandscapeLayoutMath.ShopDetailColumnWidth(landscapeSafe) - 36f);
         int fontSize = 34;
         Font? font = ShopButtonFont(container, slot, text);
 
         if (_shopBuyButton == null || !GodotObject.IsInstanceValid(_shopBuyButton) || _shopBuyButton.GetParent() != container)
         {
             if (_shopBuyButton != null && GodotObject.IsInstanceValid(_shopBuyButton)) _shopBuyButton.QueueFree();
-            Vector2 initialSize = new(portrait ? 310f : Math.Min(310f, landscapeColumnWidth), LandscapeLayoutMath.MinTarget);
+            Vector2 initialSize = new(portrait || desktopLandscape ? 310f : Math.Min(310f, landscapeColumnWidth), targetHeight);
             Button btn = PhoneTouchStyle.MakeActionButton(ShopBuyButtonName, text, primary: true, font, fontSize, initialSize, enabled: affordable);
             btn.ZIndex = 60;
             btn.ButtonDown += () => _slotPressed = true;
             btn.Pressed += OnShopBuyButtonPressed;
             container.AddChild(btn);
-            _shopCardDetail = ShopCardDetail.FromSlot(container, slot);
             _shopBuyButton = btn;
             _shopBuyLabel = text;
             _shopBuyAffordable = affordable;
@@ -818,12 +833,17 @@ internal sealed class PhoneChoiceConfirm
             _shopBuyAffordable = affordable;
             _shopBuyFontSize = fontSize;
         }
+        if (_shopBuySlotId != slot.GetInstanceId() || (_shopCardDetail != null && _shopCardDetail.Wide != desktopLandscape))
+        {
+            ClearShopDetail();
+            _shopCardDetail = ShopCardDetail.FromSlot(container, slot, desktopLandscape);
+        }
         _shopBuySlotId = slot.GetInstanceId();
 
-        Vector2 minSize = new(portrait ? 300f : Math.Min(300f, landscapeColumnWidth), LandscapeLayoutMath.MinTarget);
+        Vector2 minSize = new(portrait || desktopLandscape ? 300f : Math.Min(300f, landscapeColumnWidth), targetHeight);
         _shopBuyButton.CustomMinimumSize = minSize;
         Vector2 combined = _shopBuyButton.GetCombinedMinimumSize();
-        if (!portrait && combined.X + 16f > landscapeColumnWidth && fontSize > 32)
+        if (!portrait && !desktopLandscape && combined.X + 16f > landscapeColumnWidth && fontSize > 32)
         {
             // Keep long localized strings (>= 11 pt) inside the reserved left column without overflowing onto the rug.
             fontSize = 32;
@@ -832,7 +852,7 @@ internal sealed class PhoneChoiceConfirm
             combined = _shopBuyButton.GetCombinedMinimumSize();
         }
         float width = Math.Max(minSize.X, combined.X + 16f);
-        if (!portrait) width = Math.Min(width, landscapeColumnWidth);
+        if (!portrait && !desktopLandscape) width = Math.Min(width, landscapeColumnWidth);
         float height = Math.Max(minSize.Y, combined.Y);
         _shopBuyButton.Size = new Vector2(width, height);
 
@@ -841,6 +861,7 @@ internal sealed class PhoneChoiceConfirm
         UiRect placed;
         Control? backButton = container.GetNodeOrNull<Control>("%BackButton");
         UiRect? backRect = backButton is { } back && back.IsVisibleInTree() ? ToUiRect(back.GetGlobalRect()) : null;
+        _shopDockSpace = null;
         if (portrait)
         {
             float shopTop = container.GetNodeOrNull<Control>("%SlotsContainer") is { } slotsContainer &&
@@ -850,12 +871,23 @@ internal sealed class PhoneChoiceConfirm
             Rect2 selected = hitbox.GetGlobalRect();
             if (slot.GetNodeOrNull<Control>("%CostLabel") is { } price && price.IsVisibleInTree())
                 selected = selected.Merge(price.GetGlobalRect());
+            float detailHeight = slot.GetType().Name == "NBlitzMerchantSlot"
+                ? PortraitBetweenMath.ShopDockHeight
+                : PortraitBetweenMath.ComputePortraitShopLayout(safe.Size.X, slot.GetViewportRect().Size.Y, shopTop,
+                    safe.End.Y, PortraitBetweenLayout.ShopSideMargin, PortraitBetweenLayout.ShopContentTop).DetailHeight;
             PortraitShopDock dock = PhoneActionPlacement.PlacePortraitShopDock(
-                width, height, ShopDockHeight, safeUi, shopTop, ToUiRect(selected.Grow(8f)), backRect);
+                width, height, detailHeight, safeUi, shopTop, ToUiRect(selected.Grow(8f)), backRect);
             placed = dock.Buy;
             _shopDockSpace = dock.Detail;
-            if (_shopCardDetail != null)
-                detailBounds = new Rect2(dock.Detail.X, dock.Detail.Y, dock.Detail.Width, dock.Detail.Height);
+        }
+        else if (desktopLandscape)
+        {
+            float top = Math.Max(ShopStockBottom(container) + 8f, safeUi.Bottom - 210f);
+            float bandHeight = Math.Max(height, safeUi.Bottom - top);
+            float left = Math.Max(backRect?.Right + 12f ?? safeUi.X, safeUi.CenterX - 640f);
+            float x = Math.Min(safeUi.Right, safeUi.CenterX + 640f) - width;
+            placed = new UiRect(x, safeUi.Bottom - (bandHeight + height) / 2f, width, height);
+            _shopDockSpace = new UiRect(left, safeUi.Bottom - bandHeight, x - left - 16f, bandHeight);
         }
         else
         {
@@ -873,12 +905,29 @@ internal sealed class PhoneChoiceConfirm
                 detailBounds = new Rect2(d.X, d.Y, d.Width, d.Height);
         }
 
+        if (_shopCardDetail != null && _shopDockSpace is { } detail)
+            detailBounds = new Rect2(detail.X, detail.Y, detail.Width, detail.Height);
+
         // Compensate container scale if the shop container is scaled, so the button stays true canvas size.
         Vector2 parentScale = container.GetGlobalTransformWithCanvas().Scale;
         if (parentScale.X > 0.05f && parentScale.Y > 0.05f)
             _shopBuyButton.Scale = new Vector2(1f / parentScale.X, 1f / parentScale.Y);
         _shopBuyButton.GlobalPosition = new Vector2(placed.X, placed.Y);
         if (detailBounds is { } bounds) _shopCardDetail!.Place(bounds, _shopBuyButton.Scale);
+    }
+
+    private float ShopStockBottom(Control inventory)
+    {
+        float bottom = inventory.GetNodeOrNull<Control>("%BlitzSelectionText") is { } count && count.IsVisibleInTree()
+            ? count.GetGlobalRect().End.Y : 0f;
+        foreach (ulong id in _wiredSlots)
+        {
+            if (GodotObject.InstanceFromId(id) is not Control item || !item.IsVisibleInTree() || !inventory.IsAncestorOf(item)) continue;
+            bottom = Math.Max(bottom, (item.GetNodeOrNull<Control>("%Hitbox") ?? item).GetGlobalRect().End.Y);
+            if (item.GetNodeOrNull<Control>("%CostLabel") is { } price && price.IsVisibleInTree())
+                bottom = Math.Max(bottom, price.GetGlobalRect().End.Y);
+        }
+        return bottom;
     }
 
     private static string? CurrentLanguage()

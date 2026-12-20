@@ -10,7 +10,7 @@ namespace STS2Mobile.GameHost;
 /// <summary>
 /// Phone-sized landscape layouts for between-fight screens: Rewards, Shop, Relic/Treasure choices,
 /// Deck/Pile/Selection Card Grids (including sort row and footer controls), Events and Ancients,
-/// Rest Site, and Back/Proceed safe-area touch pads. Captures desktop originals so Portrait Mode
+/// Rest Site, and Proceed safe-area touch pads. Captures desktop originals so Portrait Mode
 /// switches restore them without scaling anything twice.
 /// </summary>
 internal sealed class LandscapeBetweenLayout
@@ -30,16 +30,16 @@ internal sealed class LandscapeBetweenLayout
     private const float ShopHiddenY = -2200f;
     private const float ShopDialogueLeftReach = 182f;
     private const float ShopDialogueRightReach = 98f;
-    private const float ShopItemPadWidth = 116f;
-    private const float ShopItemPadHeight = 112f;
+    private const float ShopItemPadWidth = 144f;
+    private const float ShopItemPadHeight = 138f;
     private const float ShopPriceUnits = 32f;
     private const float RewardsBannerTopOverhang = 28f;
-    private const float RelicChoiceScale = 1.32f;
-    private const int EventTextFontSize = 36;
-    private const float AncientOptionMinHeight = 134f;
+    private const float RelicChoiceScale = 1.20f;
+    private const int EventTextFontSize = 34;
+    private const float AncientOptionMinHeight = 127f;
     private const float AncientDialogueWiden = 120f;
     private const float ProceedLabelWiden = 12f;
-    private const float RestChoicesMaxScale = 1.26f;
+    private const float RestChoicesMaxScale = 1.16f;
     private const float RestChoicesMinScale = 0.72f;
     private const float SortRowGap = 8f;
     private const float SortButtonPad = 24f;
@@ -64,8 +64,8 @@ internal sealed class LandscapeBetweenLayout
     private readonly HashSet<ulong> _gridHosts = new();
     private readonly HashSet<ulong> _events = new();
     private readonly HashSet<ulong> _ancients = new();
+    private readonly HashSet<ulong> _ancientBanners = new();
     private readonly HashSet<ulong> _restSites = new();
-    private readonly HashSet<ulong> _backButtons = new();
     private readonly HashSet<ulong> _proceedButtons = new();
     private readonly Dictionary<ulong, bool> _gridClipContents = new();
     private readonly Dictionary<ulong, float> _ancientContentLifts = new();
@@ -73,6 +73,7 @@ internal sealed class LandscapeBetweenLayout
     private readonly HashSet<ulong> _wiredReady = new();
     private readonly Dictionary<ulong, (string Text, EventTextFit Fit, ulong ReadyFrame)> _eventFits = new();
     private readonly Dictionary<ulong, (bool FitContent, bool ScrollActive, Control.MouseFilterEnum Filter, Control.GuiInputEventHandler Drag)> _scrollingDescriptions = new();
+    private bool _desktopOnlyApplied;
 
     public bool Track(Node node)
     {
@@ -108,11 +109,11 @@ internal sealed class LandscapeBetweenLayout
             case PortraitBetweenLayout.AncientLayoutTypeName:
                 _ancients.Add(control.GetInstanceId());
                 return true;
+            case PortraitBetweenLayout.AncientNameBannerTypeName:
+                _ancientBanners.Add(control.GetInstanceId());
+                return true;
             case PortraitBetweenLayout.RestSiteRoomTypeName:
                 _restSites.Add(control.GetInstanceId());
-                return true;
-            case PortraitBetweenLayout.BackButtonTypeName:
-                _backButtons.Add(control.GetInstanceId());
                 return true;
             case PortraitBetweenLayout.ProceedButtonTypeName:
                 _proceedButtons.Add(control.GetInstanceId());
@@ -129,20 +130,36 @@ internal sealed class LandscapeBetweenLayout
 
     public bool LayoutOnAdd(Control control, Window? root = null, float relicsBottomY = 0f)
     {
+        Window? win = root != null && GodotObject.IsInstanceValid(root) ? root : control.GetWindow();
+        LandscapeSafeBounds safe = win != null ? LandscapeSafeArea.Measure(win) : default;
         string? fullName = control.GetType().FullName;
+        if (win != null && safe.IsDesktopSized && fullName != PortraitBetweenLayout.AncientLayoutTypeName)
+            return false;
+
+        if (fullName == PortraitBetweenLayout.AncientLayoutTypeName)
+        {
+            // Wait until Ready so _originalContentContainerHeight is set before the container shifts.
+            ulong id = control.GetInstanceId();
+            if (_wiredReady.Add(id))
+            {
+                control.Connect(Node.SignalName.Ready, Callable.From(() =>
+                {
+                    if (SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(control) || !control.IsInsideTree()) return;
+                    Window? w = root != null && GodotObject.IsInstanceValid(root) ? root : control.GetWindow();
+                    if (w == null) return;
+                    LiftAncientContentBox(control, LandscapeSafeArea.Measure(w));
+                }), (uint)GodotObject.ConnectFlags.OneShot);
+            }
+            return true;
+        }
         if (fullName == PortraitBetweenLayout.AncientDialogueLineTypeName)
         {
-            LayoutAncientDialogueLine(control);
+            LayoutAncientDialogueLine(control, safe);
             return true;
         }
         if (fullName == PortraitBetweenLayout.EventOptionTypeName)
         {
-            LayoutEventOption(control);
-            return true;
-        }
-        if (control is Label && control.Name == "Epithet" && control.GetParent()?.GetType().Name == "NAncientNameBanner")
-        {
-            LayoutAncientEpithet(control);
+            LayoutEventOption(control, safe);
             return true;
         }
         if (fullName == PortraitBetweenLayout.RewardsScreenTypeName)
@@ -155,27 +172,12 @@ internal sealed class LandscapeBetweenLayout
                 control.Connect(Node.SignalName.Ready, Callable.From(() =>
                 {
                     if (SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(control) || !control.IsInsideTree()) return;
-                    Window? win = root != null && GodotObject.IsInstanceValid(root) ? root : control.GetWindow();
-                    if (win == null) return;
+                    Window? w = root != null && GodotObject.IsInstanceValid(root) ? root : control.GetWindow();
+                    if (w == null) return;
+                    LandscapeSafeBounds s = LandscapeSafeArea.Measure(w);
+                    if (s.IsDesktopSized) return;
                     float topBand = Math.Max(LandscapeLayoutMath.RelicBandBottom, relicsBottomY);
-                    LayoutRewards(control, LandscapeSafeArea.Measure(win), topBand);
-                }), (uint)GodotObject.ConnectFlags.OneShot);
-            }
-            return true;
-        }
-        if (fullName == PortraitBetweenLayout.AncientLayoutTypeName)
-        {
-            // Lift ContentContainer right after _Ready captures _originalContentContainerHeight and before
-            // SetDialogueLineAndAnimate computes its slide-in target.
-            ulong id = control.GetInstanceId();
-            if (_wiredReady.Add(id))
-            {
-                control.Connect(Node.SignalName.Ready, Callable.From(() =>
-                {
-                    if (SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(control) || !control.IsInsideTree()) return;
-                    Window? win = root != null && GodotObject.IsInstanceValid(root) ? root : control.GetWindow();
-                    if (win == null) return;
-                    LiftAncientContentBox(control, LandscapeSafeArea.Measure(win));
+                    LayoutRewards(control, s, topBand);
                 }), (uint)GodotObject.ConnectFlags.OneShot);
             }
             return true;
@@ -186,22 +188,27 @@ internal sealed class LandscapeBetweenLayout
     public void Apply(Window root, float relicsBottomY)
     {
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized)
+        {
+            if (!_desktopOnlyApplied && HasAppliedOverrides()) Restore();
+            _desktopOnlyApplied = true;
+            foreach (ulong id in _ancients)
+                if (GetLive(id) is { } ancient && ancient.IsVisibleInTree())
+                    LiftAncientContentBox(ancient, safe);
+            return;
+        }
+        _desktopOnlyApplied = false;
         float topBand = Math.Max(LandscapeLayoutMath.RelicBandBottom, relicsBottomY);
 
         foreach (ulong id in _rewards)
             if (GetLive(id) is { } screen) LayoutRewards(screen, safe, topBand);
-        foreach ((ulong id, bool wasVisible) in _hiddenMerchantHands)
-            if (GodotObject.InstanceFromId(id) is CanvasItem hand && GodotObject.IsInstanceValid(hand))
-                hand.Visible = wasVisible;
-        _hiddenMerchantHands.Clear();
-        _shopCache.Clear();
 
         foreach (ulong id in _shops)
             if (GetLive(id) is { } shop) LayoutShop(shop, safe, topBand);
         foreach (ulong id in _relicChoices)
-            if (GetLive(id) is { } screen) LayoutRelicChoice(screen);
+            if (GetLive(id) is { } screen) LayoutRelicChoice(screen, safe);
         foreach (ulong id in _treasureRelics)
-            if (GetLive(id) is { } screen) LayoutTreasureRelic(screen);
+            if (GetLive(id) is { } screen) LayoutTreasureRelic(screen, safe);
         foreach (ulong id in _grids)
             if (GetLive(id) is { } grid) LayoutCardGrid(grid, safe, topBand);
         foreach (ulong id in _gridHosts)
@@ -212,24 +219,34 @@ internal sealed class LandscapeBetweenLayout
             if (GetLive(id) is { } ancient) LayoutAncient(ancient, safe);
         foreach (ulong id in _restSites)
             if (GetLive(id) is { } rest) LayoutRestSite(rest, safe);
-        foreach (ulong id in _backButtons)
-            if (GetLive(id) is { } back) LayoutBackButton(back, safe);
         foreach (ulong id in _proceedButtons)
-            if (GetLive(id) is { } proceed) LayoutProceedButton(proceed);
+            if (GetLive(id) is { } proceed) LayoutProceedButton(proceed, safe);
     }
 
     public void OnProcessFrame(Window root, float relicsBottomY)
     {
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized)
+        {
+            if (!_desktopOnlyApplied && HasAppliedOverrides()) Restore();
+            _desktopOnlyApplied = true;
+            foreach (ulong id in _ancients)
+                if (GetVisible(id) is { } ancient)
+                    KeepAncientOptionsInside(ancient, safe);
+            foreach (ulong id in _ancientBanners)
+                if (GetVisible(id) is { } banner) LayoutAncientEpithet(banner, safe);
+            foreach (ulong id in _gridHosts)
+                if (GetVisible(id) is { } deck && deck.GetType().FullName == DeckViewTypeName)
+                    PadDeckControls(deck, safe);
+            foreach (ulong id in _shops)
+                if (GetVisible(id) is { } shop) UpdateShopFrame(shop, safe, relicsBottomY);
+            return;
+        }
+        _desktopOnlyApplied = false;
         float topBand = Math.Max(LandscapeLayoutMath.RelicBandBottom, relicsBottomY);
 
         foreach (ulong id in _rewards)
             if (GetVisible(id) is { } screen) LayoutRewards(screen, safe, topBand);
-        foreach ((ulong id, bool wasVisible) in _hiddenMerchantHands)
-            if (GodotObject.InstanceFromId(id) is CanvasItem hand && GodotObject.IsInstanceValid(hand))
-                hand.Visible = wasVisible;
-        _hiddenMerchantHands.Clear();
-        _shopCache.Clear();
 
         foreach (ulong id in _shops)
             if (GetVisible(id) is { } shop) UpdateShopFrame(shop, safe, topBand);
@@ -241,16 +258,22 @@ internal sealed class LandscapeBetweenLayout
             if (GetVisible(id) is { } ev) KeepEventTextOnScreen(ev, safe, topBand);
         foreach (ulong id in _ancients)
             if (GetVisible(id) is { } ancient) KeepAncientOptionsInside(ancient, safe);
+        foreach (ulong id in _ancientBanners)
+            if (GetVisible(id) is { } banner) LayoutAncientEpithet(banner, safe);
         foreach (ulong id in _restSites)
             if (GetVisible(id) is { } rest) LayoutRestSite(rest, safe);
-        foreach (ulong id in _backButtons)
-            if (GetVisible(id) is { } back) LayoutBackButton(back, safe);
         foreach (ulong id in _proceedButtons)
-            if (GetVisible(id) is { } proceed) LayoutProceedButton(proceed);
+            if (GetVisible(id) is { } proceed) LayoutProceedButton(proceed, safe);
     }
+
+    private bool HasAppliedOverrides() =>
+        _snapshots.Count > 0 || _hitTargets.Count > 0 || _labelFonts.Count > 0 || _richFonts.Count > 0 ||
+        _hiddenMerchantHands.Count > 0 || _shopCache.Count > 0 || _ancientContentLifts.Count > 0 ||
+        _gridClipContents.Count > 0 || _scrollingDescriptions.Count > 0;
 
     public void Restore()
     {
+        _desktopOnlyApplied = false;
         LandscapeSafeArea.RemoveHitPads(_hitTargets, _hitHolders);
         LandscapeSafeArea.RestoreFontSizes(_labelFonts);
         LandscapeSafeArea.RestoreRichFontSizes(_richFonts);
@@ -269,6 +292,9 @@ internal sealed class LandscapeBetweenLayout
             if (GodotObject.InstanceFromId(id) is Control control && GodotObject.IsInstanceValid(control))
                 snap.Restore(control);
         _snapshots.Clear();
+        // Option snapshots can predate the first time the container stacked its children.
+        foreach (ulong id in _ancients)
+            GetLive(id)?.GetNodeOrNull<Container>("%OptionsContainer")?.QueueSort();
 
         foreach ((ulong id, bool wasVisible) in _hiddenMerchantHands)
             if (GodotObject.InstanceFromId(id) is CanvasItem hand && GodotObject.IsInstanceValid(hand))
@@ -315,8 +341,8 @@ internal sealed class LandscapeBetweenLayout
         _gridHosts.Clear();
         _events.Clear();
         _ancients.Clear();
+        _ancientBanners.Clear();
         _restSites.Clear();
-        _backButtons.Clear();
         _proceedButtons.Clear();
         _wiredReady.Clear();
     }
@@ -327,7 +353,7 @@ internal sealed class LandscapeBetweenLayout
         foreach (HashSet<ulong> set in new[]
         {
             _hitTargets, _hitHolders, _rewards, _shops, _relicChoices, _treasureRelics,
-            _grids, _gridHosts, _events, _ancients, _restSites, _backButtons, _proceedButtons, _wiredReady
+            _grids, _gridHosts, _events, _ancients, _ancientBanners, _restSites, _proceedButtons, _wiredReady
         })
             set.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
         foreach (ulong id in _gridClipContents.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList())
@@ -362,7 +388,7 @@ internal sealed class LandscapeBetweenLayout
             safe, width, height, RewardsBannerTopOverhang,
             snap.InitialOffsetTop, snap.InitialOffsetBottom, topBand);
 
-        LandscapeRewardRows rows = LandscapeLayoutMath.ComputeRewardRows(m.Scale);
+        LandscapeRewardRows rows = LandscapeLayoutMath.ComputeRewardRows(m.Scale, safe.TouchTarget);
         WidenBy(window, snap, rows.ExtraWidth);
         if (window.GetNodeOrNull<Control>("RewardContainerMask") is { } mask) WidenBy(mask, Capture(mask), rows.ExtraWidth);
         if (window.GetNodeOrNull<Control>("RewardContainerMask/RewardsContainer") is { } list)
@@ -450,31 +476,59 @@ internal sealed class LandscapeBetweenLayout
     {
         if (inventory.GetNodeOrNull<Control>("%SlotsContainer") is not { } slots) return;
         HideMerchantHand(inventory);
+        _shopCache[inventory.GetInstanceId()] = (safe, topBand, ShopSlotSignature(slots));
+        if (safe.IsDesktopSized)
+        {
+            LayoutDesktopStock(slots, safe, topBand);
+            return;
+        }
         PortraitControlSnapshot snap = Capture(slots);
         float width = Math.Max(1747f, snap.InitialOffsetRight - snap.InitialOffsetLeft);
+        var choices = slots.GetNodeOrNull<RichTextLabel>("BlitzSelectionText");
+        float contentHeight = choices is { Visible: true }
+            ? Math.Max(ShopContentHeight, choices.GetRect().End.Y - ShopContentTop)
+            : ShopContentHeight;
         LandscapeShopMetrics metrics = LandscapeLayoutMath.ComputeShopLayout(
-            safe, width, ShopContentLeft, ShopContentRight, ShopContentTop, ShopContentHeight, ShopOpenY, topBand);
+            safe, width, ShopContentLeft, ShopContentRight, ShopContentTop, contentHeight, ShopOpenY, topBand);
 
         slots.OffsetLeft = metrics.OffsetLeft;
         slots.OffsetRight = metrics.OffsetRight;
         slots.PivotOffset = new Vector2(metrics.PivotX, metrics.PivotY);
         slots.Scale = new Vector2(metrics.Scale, metrics.Scale);
+        if (choices is { Visible: true })
+            LandscapeSafeArea.SetRichFontSize(choices, (int)MathF.Ceiling(safe.ReadableFontUnits / metrics.Scale), _richFonts);
 
+        PadShopItems(slots, safe.TouchTarget, metrics.Scale);
+        foreach (Node cost in slots.FindChildren("Cost", "HBoxContainer", recursive: true, owned: false))
+            EnlargeShopPrice((Control)cost, safe);
+    }
+
+    private void LayoutDesktopStock(Control slots, LandscapeSafeBounds safe, float relicsBottom)
+    {
+        // The selected top card and the Blitz counter bound the stock while the rug is open.
+        const float selectedTop = 200f, counterBottom = 998f, detailHeight = 138f;
+        float bottom = safe.Bottom - detailHeight;
+        float top = Math.Max(relicsBottom + 8f, selectedTop - Math.Max(0f, counterBottom - bottom));
+        // Individual offers animate around their own pivots. Move the panel so their touch targets follow them.
+        float scale = PortraitBetweenMath.FitScale(counterBottom - selectedTop, bottom - top, top == selectedTop ? 1f : 0.999f);
+        Capture(slots);
+        slots.PivotOffset = new Vector2((ShopContentLeft + ShopContentRight) / 2f,
+            PortraitBetweenMath.PivotForVisualTop(ShopOpenY, selectedTop - ShopOpenY, top, scale));
+        slots.Scale = Vector2.One * scale;
+        PadShopItems(slots, safe.TouchTarget, scale);
+    }
+
+    private void PadShopItems(Control slots, float target, float scale)
+    {
+        float itemPadW = Math.Min(target, ShopItemPadWidth * scale);
+        float itemPadH = Math.Min(target, ShopItemPadHeight * scale);
         foreach (string group in new[] { "Relics", "Potions" })
         {
             if (slots.GetNodeOrNull<Control>(group) is not { } items) continue;
             foreach (Control item in items.GetChildren().OfType<Control>())
                 if (item.GetNodeOrNull<Control>("Hitbox") is { } hitbox)
-                    LandscapeSafeArea.EnsureHitPad(hitbox, ShopItemPadWidth, ShopItemPadHeight, _hitTargets, _hitHolders);
+                    LandscapeSafeArea.EnsureHitPad(hitbox, itemPadW, itemPadH, _hitTargets, _hitHolders);
         }
-
-        foreach (Node cost in slots.FindChildren("Cost", "HBoxContainer", recursive: true, owned: false))
-            EnlargeShopPrice((Control)cost);
-
-        if (inventory.GetNodeOrNull<Control>("%BackButton") is { } back)
-            LayoutBackButton(back, safe);
-
-        _shopCache[inventory.GetInstanceId()] = (safe, topBand, ShopSlotSignature(slots));
     }
 
     private void UpdateShopFrame(Control inventory, LandscapeSafeBounds safe, float topBand)
@@ -488,6 +542,7 @@ internal sealed class LandscapeBetweenLayout
         {
             LayoutShop(inventory, safe, topBand);
         }
+        if (safe.IsDesktopSized) return;
 
         // Keep closed shop panel out of sight above the top edge when scaled.
         if (slots.Position.Y > ShopClosedY - 1f && slots.Position.Y < ShopClosedY + 1f &&
@@ -529,13 +584,14 @@ internal sealed class LandscapeBetweenLayout
         return hash;
     }
 
-    private void EnlargeShopPrice(Control cost)
+    private void EnlargeShopPrice(Control cost, LandscapeSafeBounds safe)
     {
         if (cost.GetNodeOrNull<Label>("CostLabel") is not { } label || !label.IsInsideTree()) return;
         float scale = label.GetGlobalTransformWithCanvas().Scale.Y;
         if (scale < 0.01f) return;
         int gameFont = LandscapeSafeArea.OriginalFontSize(label, _labelFonts);
-        int font = (int)MathF.Ceiling(ShopPriceUnits / scale);
+        float priceUnits = Math.Max(safe.ReadableFontUnits, LandscapeLayoutMath.ScaleForPhone(28f, ShopPriceUnits, safe.PhoneScaleFactor));
+        int font = (int)MathF.Ceiling(priceUnits / scale);
         if (font <= gameFont) return;
         LandscapeSafeArea.SetFontSize(label, font, _labelFonts);
         SetFontLimits(label, font, font);
@@ -546,20 +602,22 @@ internal sealed class LandscapeBetweenLayout
         }
     }
 
-    private void LayoutRelicChoice(Control screen)
+    private void LayoutRelicChoice(Control screen, LandscapeSafeBounds safe)
     {
         if (screen.GetNodeOrNull<Control>("RelicRow") is not { } row || row.Size.X <= 0f) return;
         Capture(row);
         row.PivotOffset = row.Size * 0.5f;
-        row.Scale = new Vector2(RelicChoiceScale, RelicChoiceScale);
+        float scale = LandscapeLayoutMath.ScaleForPhone(1.0f, RelicChoiceScale, safe.PhoneScaleFactor);
+        row.Scale = new Vector2(scale, scale);
     }
 
-    private void LayoutTreasureRelic(Control screen)
+    private void LayoutTreasureRelic(Control screen, LandscapeSafeBounds safe)
     {
         if (screen.GetNodeOrNull<Control>("Container") is not { } container || container.Size.X <= 0f) return;
         Capture(container);
         container.PivotOffset = container.Size * 0.5f;
-        container.Scale = new Vector2(RelicChoiceScale, RelicChoiceScale);
+        float scale = LandscapeLayoutMath.ScaleForPhone(1.0f, RelicChoiceScale, safe.PhoneScaleFactor);
+        container.Scale = new Vector2(scale, scale);
     }
 
     private void LayoutCardGrid(Control grid, LandscapeSafeBounds safe, float topBand)
@@ -596,7 +654,7 @@ internal sealed class LandscapeBetweenLayout
             scroll.OffsetLeft = metrics.ScrollInsetLeft;
             scroll.OffsetRight = -metrics.ScrollInsetRight;
             if (scroll.GetNodeOrNull<Control>("SortingOptions") is { } sorting)
-                LayoutSortRow(sorting, metrics.VirtualWidth - metrics.ScrollInsetLeft - metrics.ScrollInsetRight, metrics.SortRowTop, metrics.SortRowHeight);
+                LayoutSortRow(sorting, metrics.VirtualWidth - metrics.ScrollInsetLeft - metrics.ScrollInsetRight, metrics.SortRowTop, metrics.SortRowHeight, safe.TouchTarget);
         }
 
         if (grid.GetNodeOrNull<Control>("Scrollbar") is { } scrollbar)
@@ -609,7 +667,7 @@ internal sealed class LandscapeBetweenLayout
         }
     }
 
-    private void LayoutSortRow(Control sorting, float width, float rowTop, float rowHeight)
+    private void LayoutSortRow(Control sorting, float width, float rowTop, float rowHeight, float touchTarget)
     {
         Capture(sorting);
         sorting.Scale = Vector2.One;
@@ -644,7 +702,7 @@ internal sealed class LandscapeBetweenLayout
             Capture(button);
             float buttonW = MathF.Floor(Need(button, fontSize) + spare);
             button.CustomMinimumSize = new Vector2(buttonW, rowHeight);
-            LandscapeSafeArea.EnsureHitPad(button, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+            LandscapeSafeArea.EnsureHitPad(button, 0f, touchTarget, _hitTargets, _hitHolders);
             if (button.GetNodeOrNull<Label>("%Label") is { } label)
                 LandscapeSafeArea.SetFontSize(label, fontSize, _labelFonts);
         }
@@ -679,11 +737,22 @@ internal sealed class LandscapeBetweenLayout
         grid.GetType().GetField("_needsReinit", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(grid, true);
     }
 
+    private void PadDeckControls(Control deck, LandscapeSafeBounds safe)
+    {
+        foreach (string name in PortraitDeckSort.Sorters)
+            if (deck.GetNodeOrNull<Control>("%" + name) is { } sorter)
+                LandscapeSafeArea.EnsureHitPad(sorter, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
+        if (deck.GetNodeOrNull<Control>("%Upgrades") is not { } toggle) return;
+        InsetIntoSafe(toggle, safe, 20f, 10f);
+        LandscapeSafeArea.EnsureHitPad(toggle, 0f, safe.TouchTarget, _hitTargets, _hitHolders, bottomLimit: safe.Bottom);
+    }
+
     private void LayoutGridHostFooter(Control host, LandscapeSafeBounds safe)
     {
         if (host.GetNodeOrNull<Control>("%BottomLabel") is { } bottomLabel && bottomLabel.IsVisibleInTree())
         {
-            LandscapeSafeArea.SetRichFontSize(bottomLabel, 32, _richFonts);
+            int bottomFont = Math.Max(24, (int)safe.ReadableFontUnits);
+            LandscapeSafeArea.SetRichFontSize(bottomLabel, bottomFont, _richFonts);
             Control footerBox = bottomLabel.GetParent() is Control p1 && p1.GetParent() is Control p2 && p2 != host
                 ? p2
                 : bottomLabel;
@@ -692,23 +761,13 @@ internal sealed class LandscapeBetweenLayout
 
         if (host.GetNodeOrNull<Control>("%ViewUpgradesLabel") is { } upgradesLabel && upgradesLabel.IsVisibleInTree())
         {
-            int readable = LandscapeSafeArea.ReadableFontSize(upgradesLabel);
+            int readable = LandscapeSafeArea.ReadableFontSize(upgradesLabel, safe.ReadableFontUnits);
             SetFontLimits(upgradesLabel, readable, readable);
             LandscapeSafeArea.SetFontSize(upgradesLabel, readable, _labelFonts);
             if (upgradesLabel.GetParent() is Control toggleRow && toggleRow != host)
             {
-                LandscapeSafeArea.EnsureHitPad(toggleRow, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(toggleRow, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
                 InsetIntoSafe(toggleRow, safe, 20f, 10f);
-            }
-        }
-
-        foreach (string path in new[] { "ConfirmButton", "%ConfirmButton", "CloseButton", "%CloseButton" })
-        {
-            if (host.GetNodeOrNull<Control>(path) is { } btn && btn.IsVisibleInTree())
-            {
-                if (btn.GetType().GetProperty("IsEnabled")?.GetValue(btn) is false) continue;
-                LandscapeSafeArea.EnsureHitPad(btn, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
-                InsetIntoSafe(btn, safe, 18f, 12f);
             }
         }
     }
@@ -720,7 +779,7 @@ internal sealed class LandscapeBetweenLayout
 
         foreach (Node child in layout.FindChildren("*", "", recursive: true, owned: false))
             if (child is Control opt && opt.GetType().FullName == PortraitBetweenLayout.EventOptionTypeName)
-                LayoutEventOption(opt);
+                LayoutEventOption(opt, safe);
     }
 
     /// <summary>
@@ -734,9 +793,10 @@ internal sealed class LandscapeBetweenLayout
             layout.GetNodeOrNull<RichTextLabel>("%EventDescription") is not { } description) return;
         ulong id = layout.GetInstanceId();
         ulong frame = Engine.GetProcessFrames();
+        int eventFont = LandscapeLayoutMath.ScaleForPhone(30, EventTextFontSize, safe.PhoneScaleFactor);
         if (!_eventFits.TryGetValue(id, out var state) || state.Text != description.Text)
         {
-            state = (description.Text, new EventTextFit(Wide: false, EventTextFontSize, ScrollHeight: 0f), frame + EventFitSettleFrames);
+            state = (description.Text, new EventTextFit(Wide: false, eventFont, ScrollHeight: 0f), frame + EventFitSettleFrames);
             ApplyEventTextFit(layout, text, description, state.Fit, safe);
             _eventFits[id] = state;
         }
@@ -825,8 +885,8 @@ internal sealed class LandscapeBetweenLayout
         {
             if (child is not Control c) continue;
             string? full = c.GetType().FullName;
-            if (full == PortraitBetweenLayout.EventOptionTypeName) LayoutEventOption(c);
-            else if (full == PortraitBetweenLayout.AncientDialogueLineTypeName) LayoutAncientDialogueLine(c);
+            if (full == PortraitBetweenLayout.EventOptionTypeName) LayoutEventOption(c, safe);
+            else if (full == PortraitBetweenLayout.AncientDialogueLineTypeName) LayoutAncientDialogueLine(c, safe);
         }
     }
 
@@ -841,7 +901,18 @@ internal sealed class LandscapeBetweenLayout
         if (origHeight <= 1f) return;
 
         float unliftedTopY = box.GlobalPosition.Y + applied;
-        float targetLift = LandscapeLayoutMath.ComputeAncientContentLift(unliftedTopY, origHeight, safe.Bottom, margin: 10f);
+        float margin = 10f;
+        if (box.GetNodeOrNull<Control>("Content/OptionsContainer") is { } choices)
+        {
+            foreach (ulong banner in _ancientBanners)
+            {
+                if (GetVisible(banner)?.GetNodeOrNull<Label>("Epithet") is not { } caption) continue;
+                Vector2 text = caption.GetThemeFont("font").GetStringSize(caption.Text, fontSize: (int)safe.ReadableFontUnits);
+                if (safe.Left + 16f + text.X + 8f > choices.GlobalPosition.X)
+                    margin = Math.Max(margin, text.Y + 76f);
+            }
+        }
+        float targetLift = LandscapeLayoutMath.ComputeAncientContentLift(unliftedTopY, origHeight, safe.Bottom, margin);
         float delta = targetLift - applied;
         if (MathF.Abs(delta) > 0.5f)
         {
@@ -861,6 +932,10 @@ internal sealed class LandscapeBetweenLayout
         Control? content = box?.GetNodeOrNull<Control>("Content");
         if (lastLine is not true || box == null || content == null) return;
 
+        if (safe.IsDesktopSized)
+            AncientOptionLayout.SeparateRows(content.GetNodeOrNull<Control>("OptionsContainer"), Capture);
+        else
+            AncientOptionLayout.FitWrappedRows(content, Capture);
         float contentHeight = Math.Max(content.Size.Y, content.GetCombinedMinimumSize().Y);
         if (contentHeight <= 1f || box.Size.Y <= 1f) return;
         float desiredY = LandscapeLayoutMath.ComputeAncientContentTargetY(box.Size.Y, box.GlobalPosition.Y, contentHeight, safe.Bottom, margin: 10f);
@@ -911,14 +986,26 @@ internal sealed class LandscapeBetweenLayout
         }
     }
 
-    private void LayoutEventOption(Control option)
+    private void LayoutEventOption(Control option, LandscapeSafeBounds safe)
     {
         bool inDefault = HasAncestorType(option, PortraitBetweenLayout.EventLayoutTypeName);
         bool inAncient = HasAncestorType(option, PortraitBetweenLayout.AncientLayoutTypeName);
         if (!inDefault && !inAncient) return;
 
+        int eventFont = LandscapeLayoutMath.ScaleForPhone(30, EventTextFontSize, safe.PhoneScaleFactor);
+        float optionTarget = safe.ShortEdgePoints > 0f ? safe.TouchTarget : LandscapeLayoutMath.MinTarget;
         PortraitControlSnapshot snap = Capture(option);
-        float targetHeight = inAncient ? AncientOptionMinHeight : LandscapeLayoutMath.MinTarget;
+        float targetHeight = inAncient
+            ? Math.Max(LandscapeLayoutMath.ScaleForPhone(112f, AncientOptionMinHeight, safe.PhoneScaleFactor), optionTarget)
+            : optionTarget;
+        if (inAncient && option.GetNodeOrNull<RichTextLabel>("%Text") is { } text)
+        {
+            SetFontLimits(text, Math.Min(eventFont, 32), eventFont);
+            LandscapeSafeArea.SetRichFontSize(text, eventFont, _richFonts);
+            // The column starts 500 units left of centre and its parent clips at 580 to the right.
+            AncientOptionLayout.Fit(option, text, 1080f, targetHeight, Capture);
+            return;
+        }
         float grow = targetHeight - snap.InitialCustomMinimumSize.Y;
         option.CustomMinimumSize = new Vector2(snap.InitialCustomMinimumSize.X, Math.Max(snap.InitialCustomMinimumSize.Y, targetHeight));
         GrowOptionFlashes(option, grow);
@@ -934,8 +1021,8 @@ internal sealed class LandscapeBetweenLayout
             }
             if (option.GetNodeOrNull<Control>("%Text") is { } label)
             {
-                SetFontLimits(label, 24, EventTextFontSize);
-                LandscapeSafeArea.SetRichFontSize(label, EventTextFontSize, _richFonts);
+                SetFontLimits(label, 24, eventFont);
+                LandscapeSafeArea.SetRichFontSize(label, eventFont, _richFonts);
                 PortraitControlSnapshot textSnap = Capture(label);
                 label.AnchorRight = 1f;
                 label.AnchorBottom = 1f;
@@ -943,30 +1030,6 @@ internal sealed class LandscapeBetweenLayout
                 label.OffsetTop = textSnap.InitialOffsetTop;
                 label.OffsetRight = -32f;
                 label.OffsetBottom = -12f;
-                if (label.HasMethod("RefreshSize")) label.Call("RefreshSize");
-            }
-        }
-        else if (grow > 0f)
-        {
-            if (option.GetNodeOrNull<Control>("Outline") is { } outline)
-            {
-                PortraitControlSnapshot oSnap = Capture(outline);
-                outline.OffsetTop = oSnap.InitialOffsetTop - grow * 0.5f;
-                outline.OffsetBottom = oSnap.InitialOffsetBottom + grow * 0.5f;
-            }
-            if (option.GetNodeOrNull<Control>("HBoxContainer") is { } row)
-            {
-                PortraitControlSnapshot rSnap = Capture(row);
-                row.OffsetBottom = rSnap.InitialOffsetBottom + grow;
-            }
-            if (option.GetNodeOrNull<Control>("%Text") is { } label)
-            {
-                PortraitControlSnapshot textSnap = Capture(label);
-                label.CustomMinimumSize = new Vector2(
-                    Math.Max(textSnap.InitialCustomMinimumSize.X, 860f),
-                    Math.Max(textSnap.InitialCustomMinimumSize.Y, 74f + grow));
-                SetFontLimits(label, 24, EventTextFontSize);
-                LandscapeSafeArea.SetRichFontSize(label, EventTextFontSize, _richFonts);
                 if (label.HasMethod("RefreshSize")) label.Call("RefreshSize");
             }
         }
@@ -989,7 +1052,7 @@ internal sealed class LandscapeBetweenLayout
         }
     }
 
-    private void LayoutAncientDialogueLine(Control line)
+    private void LayoutAncientDialogueLine(Control line, LandscapeSafeBounds safe)
     {
         foreach (string path in new[] { ".", "DialogueContainer", "DialogueContainer/TextContainer/Text" })
         {
@@ -998,24 +1061,40 @@ internal sealed class LandscapeBetweenLayout
             part.CustomMinimumSize = new Vector2(snap.InitialCustomMinimumSize.X + AncientDialogueWiden, snap.InitialCustomMinimumSize.Y);
         }
         if (line.GetNodeOrNull<Control>("DialogueContainer/TextContainer/Text") is not { } text) return;
-        SetFontLimits(text, EventTextFontSize, EventTextFontSize);
-        LandscapeSafeArea.SetRichFontSize(text, EventTextFontSize, _richFonts);
+        int eventFont = LandscapeLayoutMath.ScaleForPhone(30, EventTextFontSize, safe.PhoneScaleFactor);
+        SetFontLimits(text, eventFont, eventFont);
+        LandscapeSafeArea.SetRichFontSize(text, eventFont, _richFonts);
         if (text.HasMethod("RefreshSize")) text.Call("RefreshSize");
     }
 
-    /// <summary>
-    /// The banner that names an ancient as it appears: the epithet is drawn at 22 units (7.6 pt), with the 72-unit name
-    /// 42 units above its centre. The name moves up by half of what the epithet grows, or the two outlines would touch.
-    /// </summary>
-    private void LayoutAncientEpithet(Control epithet)
+    private void LayoutAncientEpithet(Control banner, LandscapeSafeBounds safe)
     {
+        if (banner.GetNodeOrNull<Label>("Epithet") is not { } epithet ||
+            epithet.GetNodeOrNull<Control>("Title") is not { } title) return;
+        bool resting = epithet.VerticalAlignment == VerticalAlignment.Bottom;
+        if (safe.IsDesktopSized && (!resting || LandscapeSafeArea.OriginalFontSize(epithet, _labelFonts) >= safe.ReadableFontUnits))
+            return;
+        if (resting)
+        {
+            // The game replaces both the font and the title offsets when the introduction ends.
+            if (!_snapshots.ContainsKey(epithet.GetInstanceId()))
+            {
+                Capture(epithet);
+                _labelFonts.Remove(epithet.GetInstanceId());
+                _snapshots.Remove(title.GetInstanceId());
+            }
+            // Keep the slide, with a shorter inset so the epithet ends before the choices.
+            Vector2 origin = banner.GetGlobalTransformWithCanvas().Origin;
+            epithet.OffsetLeft = safe.Left - origin.X * (2f / 3f);
+            epithet.OffsetRight = safe.Right - origin.X - banner.Size.X;
+            epithet.OffsetBottom = safe.Bottom - 12f - origin.Y - banner.Size.Y;
+        }
         int gameSize = LandscapeSafeArea.OriginalFontSize(epithet, _labelFonts);
-        int readable = (int)LandscapeLayoutMath.MinReadableFontUnits;
+        int readable = (int)safe.ReadableFontUnits;
         if (gameSize >= readable) return;
         LandscapeSafeArea.SetFontSize(epithet, readable, _labelFonts);
-        if (epithet.GetNodeOrNull<Control>("Title") is not { } title) return;
         PortraitControlSnapshot snap = Capture(title);
-        float rise = (readable - gameSize) * 0.5f;
+        float rise = (readable - gameSize) * (resting ? 1f : 0.5f);
         title.OffsetTop = snap.InitialOffsetTop - rise;
         title.OffsetBottom = snap.InitialOffsetBottom - rise;
     }
@@ -1024,9 +1103,10 @@ internal sealed class LandscapeBetweenLayout
     {
         if (room.GetNodeOrNull<Control>("%ChoicesContainer") is not { } choices) return;
         float width = choices.GetCombinedMinimumSize().X;
+        float maxScale = LandscapeLayoutMath.ScaleForPhone(1.0f, RestChoicesMaxScale, safe.PhoneScaleFactor);
         float scale = Math.Clamp(
-            PortraitBetweenMath.FitScale(width, safe.Width - 120f, RestChoicesMaxScale),
-            RestChoicesMinScale, RestChoicesMaxScale);
+            PortraitBetweenMath.FitScale(width, safe.Width - 120f, maxScale),
+            RestChoicesMinScale, maxScale);
         var pivot = new Vector2(choices.Size.X * 0.5f, 80f);
         if (Mathf.IsEqualApprox(choices.Scale.X, scale) && choices.PivotOffset.IsEqualApprox(pivot)) return;
         Capture(choices);
@@ -1034,47 +1114,9 @@ internal sealed class LandscapeBetweenLayout
         choices.Scale = new Vector2(scale, scale);
     }
 
-    private void LayoutBackButton(Control back, LandscapeSafeBounds safe)
+    private void LayoutProceedButton(Control proceed, LandscapeSafeBounds safe)
     {
-        // Leave Character Select's Back/Unready buttons to LandscapeMenuLayout, and never touch disabled
-        // off-screen NBackButtons (such as multiplayer UnreadyButton parked at _hidePos in singleplayer).
-        if (HasAncestorType(back, PortraitMenuLayout.CharacterSelectTypeName) ||
-            HasAncestorType(back, PortraitMenuLayout.BlitzTypeName))
-            return;
-        if (back.GetType().GetProperty("IsEnabled")?.GetValue(back) is not true)
-        {
-            if (_hitTargets.Remove(back.GetInstanceId()))
-                PhoneHitArea.Remove(back);
-            return;
-        }
-        LandscapeSafeArea.EnsureHitPad(back, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
-        if (!back.IsVisibleInTree()) return;
-        if (back.GetType().GetField("_animTween", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(back) is Tween tw &&
-            tw.IsValid() && tw.IsRunning())
-            return;
-        if (HasAncestorType(back, DeckViewTypeName) || HasAncestorType(back, CardPileTypeName))
-        {
-            Rect2 rect = back.GetGlobalRect();
-            if (rect.HasArea())
-            {
-                float targetX = Math.Max(rect.Position.X, safe.Left + 14f);
-                float targetBottomY = safe.Bottom - 92f;
-                float dx = targetX - rect.Position.X;
-                float dy = targetBottomY - rect.End.Y;
-                if (MathF.Abs(dx) > 1f || MathF.Abs(dy) > 1f)
-                {
-                    Capture(back);
-                    back.GlobalPosition += new Vector2(dx, dy);
-                }
-            }
-            return;
-        }
-        InsetIntoSafe(back, safe, 14f, 12f);
-    }
-
-    private void LayoutProceedButton(Control proceed)
-    {
-        LandscapeSafeArea.EnsureHitPad(proceed, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+        LandscapeSafeArea.EnsureHitPad(proceed, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
         // The game fits the label to a 179-unit box between 24 and 34 units, so "Skip Rewards" would be drawn at 29 (10 pt).
         // The box widens into the button's picture so that label fits at 11 pt; a longer one stays at 11 pt and runs past it.
         if (proceed.GetNodeOrNull<Control>("%Label") is not { } label) return;
@@ -1083,7 +1125,7 @@ internal sealed class LandscapeBetweenLayout
         if (label.OffsetLeft == left) return;
         label.OffsetLeft = left;
         label.OffsetRight = snap.InitialOffsetRight + ProceedLabelWiden;
-        int readable = (int)LandscapeLayoutMath.MinReadableFontUnits;
+        int readable = (int)safe.ReadableFontUnits;
         SetFontLimits(label, readable, Math.Max(readable, label.Get("MaxFontSize").AsInt32()));
         if (label.HasMethod("RefreshSize")) label.Call("RefreshSize");
     }

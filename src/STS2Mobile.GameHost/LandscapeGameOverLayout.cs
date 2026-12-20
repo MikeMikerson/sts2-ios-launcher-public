@@ -15,11 +15,11 @@ namespace STS2Mobile.GameHost;
 /// </summary>
 internal sealed class LandscapeGameOverLayout
 {
-    private static readonly string[] ButtonNames = ["ContinueButton", "LeaderboardButton", "MainMenuButton", "ViewRunButton"];
+    internal static readonly string[] ButtonNames = ["ContinueButton", "LeaderboardButton", "MainMenuButton"];
     private const BindingFlags InstAll = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private const float QuoteMargin = 60f;
     private const float SummaryGap = 12f;
-    private const float SummaryMaxScale = 1.4f;
+    private const float SummarySmallestFontUnits = 23f;
 
     private readonly HashSet<ulong> _screens = new();
     private readonly Dictionary<ulong, PortraitControlSnapshot> _snapshots = new();
@@ -34,8 +34,33 @@ internal sealed class LandscapeGameOverLayout
     public bool Track(Node node)
     {
         if (node is not Control control || control.GetType().FullName != PortraitOverlayLayout.GameOverTypeName) return false;
-        _screens.Add(control.GetInstanceId());
+        if (_screens.Add(control.GetInstanceId()))
+        {
+            Vector2 size = control.Size;
+            control.Resized += () =>
+            {
+                Vector2 next = control.Size;
+                if (next.X <= 0f || next.Y <= 0f) return;
+                if (size.X > 0f && size.Y > 0f) ResizeContents(control, size, next);
+                size = next;
+            };
+        }
         return true;
+    }
+
+    private static void ResizeContents(Control screen, Vector2 size, Vector2 next)
+    {
+        // Anchors move the buttons during rotation, but the game caches their slide destinations in pixels.
+        foreach (string name in ButtonNames)
+        {
+            if (screen.GetNodeOrNull<Control>("%" + name) is not { } button ||
+                button.GetType().GetField("_showPosition", InstAll) is not { } field || field.GetValue(button) is not Vector2 show) continue;
+            field.SetValue(button, show + (next - size) * new Vector2(button.AnchorLeft, button.AnchorTop));
+        }
+        // The artwork is reparented into the overlay in the original canvas coordinates.
+        if (screen.GetNodeOrNull<Control>("%CreatureContainer") is not { } figures) return;
+        foreach (Node2D figure in figures.GetChildren().OfType<Node2D>())
+            figure.Position = new Vector2(figure.Position.X * next.X / size.X, figure.Position.Y + (next.Y - size.Y) / 2f);
     }
 
     public void Apply(Window root) => OnProcessFrame(root);
@@ -44,6 +69,23 @@ internal sealed class LandscapeGameOverLayout
     {
         if (_screens.Count == 0) return;
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized)
+        {
+            if (_snapshots.Count > 0 || _labelFonts.Count > 0 || _richFonts.Count > 0 || _fontLimits.Count > 0)
+                Restore();
+            foreach (ulong id in _screens)
+            {
+                if (GodotObject.InstanceFromId(id) is not Control screen || !GodotObject.IsInstanceValid(screen) || !screen.IsVisibleInTree())
+                    continue;
+                foreach (string name in ButtonNames)
+                {
+                    if (screen.GetNodeOrNull<Control>("%" + name) is { } button && button.IsVisibleInTree())
+                        LandscapeSafeArea.EnsureHitPad(button, safe.TouchTarget, safe.TouchTarget,
+                            _hitTargets, _hitHolders, bottomLimit: safe.Bottom);
+                }
+            }
+            return;
+        }
         foreach (ulong id in _screens)
             if (GodotObject.InstanceFromId(id) is Control screen && GodotObject.IsInstanceValid(screen) && screen.IsVisibleInTree())
                 Layout(screen, safe);
@@ -55,17 +97,28 @@ internal sealed class LandscapeGameOverLayout
         foreach (string name in ButtonNames)
         {
             if (screen.GetNodeOrNull<Control>("%" + name) is not { } button) continue;
-            LandscapeSafeArea.EnsureReadableText(button, _labelFonts, _richFonts, _fontLimits);
+            LandscapeSafeArea.EnsureReadableText(button, _labelFonts, _richFonts, _fontLimits, safe.ReadableFontUnits);
             if (button.IsVisibleInTree())
-                LandscapeSafeArea.EnsureHitPad(button, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(button, safe.TouchTarget, safe.TouchTarget,
+                    _hitTargets, _hitHolders, bottomLimit: safe.Bottom);
             if (ShowTop(button) is { } top) buttonsTop = Math.Min(buttonsTop, top);
         }
 
         if (screen.FindChild("DeathQuoteLabel", recursive: true, owned: false) is RichTextLabel quote)
             WrapQuote(quote, safe);
+        if (screen.GetNodeOrNull<RichTextLabel>("%VictoryDamageLabel") is { Visible: true } damage)
+        {
+            Capture(damage);
+            LandscapeSafeArea.SetRichFontSize(damage, LandscapeSafeArea.ReadableFontSize(damage, safe.ReadableFontUnits), _richFonts);
+            damage.OffsetLeft = Math.Max(safe.CanvasWidth / 3f, (safe.CanvasWidth - 600f) / 2f);
+            damage.OffsetRight = -damage.OffsetLeft;
+            damage.OffsetTop = safe.CanvasHeight / 3f;
+            damage.OffsetBottom = -damage.OffsetTop;
+        }
 
+        float summaryScale = Math.Max(1.0f, safe.ReadableFontUnits / SummarySmallestFontUnits);
         PortraitOverlayLayout.FitGameOverSummary(screen, safe.Right - safe.Left - 2f * QuoteMargin, buttonsTop - SummaryGap,
-            SummaryMaxScale, SummaryGap, _centreYs, c => Capture(c));
+            summaryScale, SummaryGap, _centreYs, c => Capture(c));
     }
 
     /// <summary>Where a button's top edge sits on the canvas once it has slid to the place the game shows it.</summary>
@@ -80,7 +133,7 @@ internal sealed class LandscapeGameOverLayout
     {
         Capture(quote);
         _wrapModes.TryAdd(quote.GetInstanceId(), quote.AutowrapMode);
-        LandscapeSafeArea.SetRichFontSize(quote, LandscapeSafeArea.ReadableFontSize(quote), _richFonts);
+        LandscapeSafeArea.SetRichFontSize(quote, LandscapeSafeArea.ReadableFontSize(quote, safe.ReadableFontUnits), _richFonts);
         float parentScale = quote.GetParent() is Control p ? Math.Max(p.GetGlobalTransformWithCanvas().Scale.X, 0.01f) : 1f;
         float halfSafe = Math.Min(safe.CanvasWidth / 2f - safe.Left, safe.Right - safe.CanvasWidth / 2f);
         float half = (halfSafe - QuoteMargin) / parentScale;

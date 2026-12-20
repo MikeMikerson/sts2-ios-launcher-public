@@ -10,16 +10,17 @@ using STS2Mobile.Platform;
 namespace STS2Mobile.GameHost;
 
 /// <summary>
-/// Phone-sized landscape layouts for Main Menu, Settings, Pause Menu, Character Select / Blitz,
+/// Phone-sized landscape layouts for Main Menu, Settings, Pause Menu, Character Select, Blitz, Dread,
 /// and Singleplayer / Multiplayer Host mode cards. Captures desktop snapshots before modifying controls
 /// so live orientation switches and Screen Fit toggles restore them without drift.
 /// </summary>
-internal sealed class LandscapeMenuLayout
+internal sealed partial class LandscapeMenuLayout
 {
     public const string PauseMenuTypeName = "MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu.NPauseMenu";
     private const string SettingsClipperPath = "ScrollContainer/Mask/Clipper";
     internal const string SettingsSpacerName = "LandscapeScaleSpacer";
-    private const int SettingsTabFontSize = 36;
+    private const int DesktopSettingsTabFontSize = 28;
+    private const int PhoneSettingsTabFontSize = 32;
 
     private readonly Dictionary<ulong, PortraitControlSnapshot> _snapshots = new();
     private readonly Dictionary<ulong, (bool HadOverride, int Size)> _fontSizes = new();
@@ -34,6 +35,7 @@ internal sealed class LandscapeMenuLayout
     private readonly HashSet<ulong> _pauseMenus = new();
     private readonly HashSet<ulong> _charSelects = new();
     private readonly HashSet<ulong> _modeSubmenus = new();
+    private bool _desktopOnlyApplied;
 
     public bool Track(Node node)
     {
@@ -54,12 +56,12 @@ internal sealed class LandscapeMenuLayout
             _pauseMenus.Add(control.GetInstanceId());
             return true;
         }
-        if (fullName is PortraitMenuLayout.CharacterSelectTypeName or PortraitMenuLayout.BlitzTypeName)
+        if (fullName is PortraitMenuLayout.CharacterSelectTypeName or PortraitMenuLayout.BlitzTypeName or PortraitMenuLayout.DreadTypeName)
         {
             _charSelects.Add(control.GetInstanceId());
             return true;
         }
-        if (fullName is PortraitMenuLayout.SingleplayerTypeName or PortraitMenuLayout.MultiplayerHostTypeName)
+        if (fullName is PortraitMenuLayout.SingleplayerTypeName or PortraitMenuLayout.MultiplayerHostTypeName or PortraitSubmenuLayout.CustomRunTypeName)
         {
             _modeSubmenus.Add(control.GetInstanceId());
             return true;
@@ -67,9 +69,23 @@ internal sealed class LandscapeMenuLayout
         return false;
     }
 
+    private bool HasAppliedOverrides() =>
+        _snapshots.Count > 0 || _hitTargets.Count > 0 || _fontSizes.Count > 0 || _richFontSizes.Count > 0 || _fontLimits.Count > 0;
+
     public void Apply(Window root)
     {
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized)
+        {
+            if (!_desktopOnlyApplied && HasAppliedOverrides()) Restore();
+            _desktopOnlyApplied = true;
+            foreach (ulong id in _charSelects)
+                if (GetLive(id) is { } screen) PadModeButtons(screen, safe);
+            foreach (ulong id in _modeSubmenus)
+                if (GetLive(id) is { } mode) LayoutModeSubmenu(mode, safe);
+            return;
+        }
+        _desktopOnlyApplied = false;
         foreach (ulong id in _mainMenus)
             if (GodotObject.InstanceFromId(id) is NMainMenu menu && GodotObject.IsInstanceValid(menu) && menu.IsInsideTree())
                 LayoutMainMenu(menu, safe);
@@ -87,6 +103,15 @@ internal sealed class LandscapeMenuLayout
     public void OnProcessFrame(Window root)
     {
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
+        if (safe.IsDesktopSized)
+        {
+            if (!_desktopOnlyApplied && HasAppliedOverrides()) Restore();
+            _desktopOnlyApplied = true;
+            foreach (ulong id in _modeSubmenus)
+                if (GetVisible(id) is { } mode) LayoutModeSubmenu(mode, safe);
+            return;
+        }
+        _desktopOnlyApplied = false;
         foreach (ulong id in _settings)
             if (GodotObject.InstanceFromId(id) is NSettingsScreen screen && GodotObject.IsInstanceValid(screen) && screen.IsVisibleInTree())
                 UpdateSettingsScrollRoom(screen, forceRefresh: false);
@@ -100,6 +125,7 @@ internal sealed class LandscapeMenuLayout
 
     public void Restore()
     {
+        _desktopOnlyApplied = false;
         LandscapeSafeArea.RemoveHitPads(_hitTargets, _hitHolders);
         LandscapeSafeArea.RestoreFontSizes(_fontSizes);
         LandscapeSafeArea.RestoreRichFontSizes(_richFontSizes);
@@ -112,6 +138,17 @@ internal sealed class LandscapeMenuLayout
         foreach ((ulong id, PortraitControlSnapshot snap) in _snapshots)
             if (GodotObject.InstanceFromId(id) is Control control && GodotObject.IsInstanceValid(control))
                 snap.Restore(control);
+
+        foreach (ulong id in _modeSubmenus)
+        {
+            if (GetLive(id) is not { } screen || screen.GetNodeOrNull<Control>(ModeRowName) is not { } row) continue;
+            foreach (Node button in row.GetChildren())
+            {
+                button.Reparent(screen, keepGlobalTransform: false);
+                screen.MoveChild(button, row.GetIndex());
+            }
+            row.Visible = false;
+        }
 
         foreach (ulong id in _mainMenus)
         {
@@ -190,6 +227,7 @@ internal sealed class LandscapeMenuLayout
                         label.Resized += () => { if (GodotObject.IsInstanceValid(label)) label.PivotOffset = label.Size * 0.5f; };
                     label.PivotOffset = label.Size * 0.5f;
                 }
+                LandscapeSafeArea.EnsureHitPad(btn, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
             }
         }
 
@@ -222,20 +260,15 @@ internal sealed class LandscapeMenuLayout
                 topControl.OffsetLeft = snap.InitialOffsetLeft + shift;
                 topControl.OffsetRight = snap.InitialOffsetRight + shift;
             }
-            if (name != "ReleaseInfo")
-                LandscapeSafeArea.EnsureHitPad(topControl, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders, clampTopToZero: true);
-        }
-
-        if (menu.GetNodeOrNull<Control>("ChangeProfileButton") is { } profileButton)
-        {
-            // The line under the profile name says "Click to edit" in each of the game's languages; on a phone it is left out.
-            if (profileButton.FindChild("Description", recursive: true, owned: false) is Control clickHint)
+            if (name == "ChangeProfileButton")
             {
-                Capture(clickHint, captureVisible: true);
-                clickHint.Visible = false;
+                topControl.CustomMinimumSize = new Vector2(250f, safe.TouchTarget);
+                if (topControl.FindChild("Description", recursive: true, owned: false) is Label hint && hint.Text == "Click to edit")
+                    hint.Text = "Tap to edit";
+                LandscapeSafeArea.EnsureReadableText(topControl, _fontSizes, _richFontSizes, _fontLimits, safe.ReadableFontUnits);
             }
-            if (profileButton.FindChild("Title", recursive: true, owned: false) is Control profileName)
-                LandscapeSafeArea.SetFontSize(profileName, Math.Max(LandscapeSafeArea.OriginalFontSize(profileName, _fontSizes), LandscapeSafeArea.ReadableFontSize(profileName)), _fontSizes);
+            if (name != "ReleaseInfo")
+                LandscapeSafeArea.EnsureHitPad(topControl, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders, clampTopToZero: true);
         }
     }
 
@@ -276,14 +309,15 @@ internal sealed class LandscapeMenuLayout
             }
 
             float tabW = MathF.Floor((m.TabsWidth - 36f) / 4f);
+            int tabFont = LandscapeLayoutMath.ScaleForPhone(DesktopSettingsTabFontSize, PhoneSettingsTabFontSize, safe.PhoneScaleFactor);
             foreach (string tabName in new[] { "General", "Graphics", "Sound", "Input" })
             {
                 if (tabManager.GetNodeOrNull<Control>(tabName) is not { } tab) continue;
                 Capture(tab);
                 tab.CustomMinimumSize = new Vector2(tabW, m.TabsHeight);
-                LandscapeSafeArea.EnsureHitPad(tab, tabW, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(tab, tabW, safe.TouchTarget, _hitTargets, _hitHolders);
                 if (tab.GetNodeOrNull<Control>("Label") is { } tabLabel)
-                    LandscapeSafeArea.SetFontSize(tabLabel, SettingsTabFontSize, _fontSizes);
+                    LandscapeSafeArea.SetFontSize(tabLabel, tabFont, _fontSizes);
             }
         }
 
@@ -307,7 +341,14 @@ internal sealed class LandscapeMenuLayout
                     panel.OffsetRight = panel.OffsetLeft + inputW;
                     panel.PivotOffset = Vector2.Zero;
                     panel.Scale = new Vector2(fit, fit);
-                    GrowSettingsTargets(panel, listTop);
+                    if (SettingsContentOf(panel) is { } inputs)
+                        foreach (Node row in inputs.GetChildren())
+                            if (row is Control entry && row.GetType().Name == "NInputSettingsEntry")
+                            {
+                                Capture(entry);
+                                entry.CustomMinimumSize = new Vector2(entry.CustomMinimumSize.X, MathF.Ceiling(safe.TouchTarget / fit));
+                            }
+                    GrowSettingsTargets(panel, listTop, safe.TouchTarget);
                     continue;
                 }
 
@@ -323,8 +364,19 @@ internal sealed class LandscapeMenuLayout
                 {
                     Capture(content);
                     content.CustomMinimumSize = new Vector2(m.PanelWidth, 0f);
+                    if (panel.Name == "GraphicsSettings")
+                    {
+                        foreach (Node row in content.GetChildren())
+                            if (row is MarginContainer line && line.Visible)
+                            {
+                                Capture(line);
+                                line.CustomMinimumSize = new Vector2(line.CustomMinimumSize.X, MathF.Ceiling(safe.TouchTarget / m.Scale));
+                            }
+                        foreach (Label subtitle in content.FindChildren("Subtitle", "Label", recursive: true, owned: false).OfType<Label>())
+                            LandscapeSafeArea.SetFontSize(subtitle, Math.Max(25, LandscapeSafeArea.ReadableFontSize(subtitle, safe.ReadableFontUnits)), _fontSizes);
+                    }
                 }
-                GrowSettingsTargets(panel, listTop);
+                GrowSettingsTargets(panel, listTop, safe.TouchTarget);
             }
         }
 
@@ -351,7 +403,7 @@ internal sealed class LandscapeMenuLayout
     /// Gives each of a panel's touch targets a 44 pt touch area. The list clips touches at its top edge, so an area that would
     /// reach above it grows downward instead.
     /// </summary>
-    private void GrowSettingsTargets(Control panel, float listTop)
+    private void GrowSettingsTargets(Control panel, float listTop, float touchTarget)
     {
         var stack = new Stack<Node>();
         stack.Push(panel);
@@ -363,8 +415,8 @@ internal sealed class LandscapeMenuLayout
             {
                 LandscapeSafeArea.EnsureHitPad(
                     control,
-                    LandscapeLayoutMath.MinTarget,
-                    LandscapeLayoutMath.MinTarget,
+                    touchTarget,
+                    touchTarget,
                     _hitTargets,
                     _hitHolders,
                     clampTopToZero: true,
@@ -446,7 +498,7 @@ internal sealed class LandscapeMenuLayout
 
             foreach (Control btn in buttons.GetChildren().OfType<Control>())
                 if (btn.Visible)
-                    LandscapeSafeArea.EnsureHitPad(btn, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                    LandscapeSafeArea.EnsureHitPad(btn, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
         }
 
         if (pause.GetNodeOrNull<Control>("%PausedText") is { } pausedText)
@@ -465,7 +517,8 @@ internal sealed class LandscapeMenuLayout
         {
             Capture(pausedLabel);
             pausedLabel.PivotOffset = pausedLabel.Size * 0.5f;
-            pausedLabel.Scale = new Vector2(1.22f, 1.22f);
+            float titleScale = LandscapeLayoutMath.ScaleForPhone(1.0f, 1.12f, safe.PhoneScaleFactor);
+            pausedLabel.Scale = new Vector2(titleScale, titleScale);
         }
     }
 
@@ -499,13 +552,13 @@ internal sealed class LandscapeMenuLayout
                 Rect2 rowRect = row.GetGlobalRect();
                 if (rowRect.HasArea())
                 {
+                    float dx = safe.CenterX - rowRect.GetCenter().X;
                     float dy = m.CharRowBottomY - rowRect.End.Y;
-                    charButtons.OffsetTop = snap.InitialOffsetTop + dy;
-                    charButtons.OffsetBottom = snap.InitialOffsetBottom + dy;
+                    charButtons.GlobalPosition += new Vector2(dx, dy);
                     actualCharTopY = rowRect.Position.Y + dy;
                 }
                 foreach (Control btn in row.GetChildren().OfType<Control>())
-                    LandscapeSafeArea.EnsureHitPad(btn, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                    LandscapeSafeArea.EnsureHitPad(btn, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
             }
         }
 
@@ -524,7 +577,7 @@ internal sealed class LandscapeMenuLayout
                 asc.OffsetBottom = snap.InitialOffsetBottom + dy;
                 actualAscTopY = ascRect.Position.Y + dy;
             }
-            PrepareAscensionPanel(asc);
+            PrepareAscensionPanel(asc, safe);
         }
 
         if (info != null)
@@ -533,12 +586,12 @@ internal sealed class LandscapeMenuLayout
             float infoLimitBottom = ascVisible ? actualAscTopY - 20f : actualCharTopY - 24f;
             float infoScale = Math.Clamp(Math.Max(220f, infoLimitBottom - m.InfoPanelY) / rawInfoH, 0.85f, m.InfoPanelScale);
             ApplyCharInfoPanel(screen, info, m.InfoPanelX, m.InfoPanelY, infoScale);
-            LandscapeSafeArea.EnsureReadableText(info, _fontSizes, _richFontSizes, _fontLimits);
+            LandscapeSafeArea.EnsureReadableText(info, _fontSizes, _richFontSizes, _fontLimits, safe.ReadableFontUnits);
         }
 
-        LayoutCharacterSelectCornerButtons(screen, safe, m.CornerButtonBottomY);
+        LayoutModeControls(screen, safe, actualCharTopY);
 
-        foreach (string name in new[] { "ActLabel", "ActDropdown", "RemotePlayerContainer", "BlitzInfoButton" })
+        foreach (string name in new[] { "ActLabel", "ActDropdown", "RemotePlayerContainer" })
         {
             if (screen.GetNodeOrNull<Control>(name) is not { } top || !top.IsVisibleInTree()) continue;
             Rect2 rect = top.GetGlobalRect();
@@ -549,36 +602,6 @@ internal sealed class LandscapeMenuLayout
             {
                 Capture(top);
                 top.GlobalPosition += new Vector2(dx, 0f);
-            }
-        }
-    }
-
-    private void LayoutCharacterSelectCornerButtons(Control screen, LandscapeSafeBounds safe, float targetBottomY)
-    {
-        foreach (string path in new[] { "ConfirmButton", "BackButton", "UnreadyButton" })
-        {
-            if (screen.GetNodeOrNull<Control>(path) is not { } btn || !btn.IsVisibleInTree()) continue;
-            // Disabled corner buttons (such as multiplayer UnreadyButton in singleplayer) stay hidden off-screen
-            // at _hidePos while remaining Visible=true; never pull them onto the canvas or add hit pads to them.
-            if (!IsButtonEnabled(btn))
-            {
-                if (_hitTargets.Remove(btn.GetInstanceId()))
-                    PhoneHitArea.Remove(btn);
-                continue;
-            }
-            LandscapeSafeArea.EnsureHitPad(btn, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
-            if ((GetField(btn, "_moveTween") ?? GetField(btn, "_animTween")) is Tween anim && anim.IsValid() && anim.IsRunning()) continue;
-
-            Rect2 rect = btn.GetGlobalRect();
-            if (!rect.HasArea()) continue;
-            float dx = 0f;
-            if (rect.Position.X < safe.Left + 16f) dx = (safe.Left + 16f) - rect.Position.X;
-            else if (rect.End.X > safe.Right - 16f) dx = (safe.Right - 16f) - rect.End.X;
-            float dy = targetBottomY - rect.End.Y;
-            if (MathF.Abs(dx) > 1f || MathF.Abs(dy) > 1f)
-            {
-                Capture(btn);
-                btn.GlobalPosition += new Vector2(dx, dy);
             }
         }
     }
@@ -612,17 +635,15 @@ internal sealed class LandscapeMenuLayout
             Rect2 rowRect = row.GetGlobalRect();
             if (rowRect.HasArea())
             {
+                float dx = safe.CenterX - rowRect.GetCenter().X;
                 float dy = m.CharRowBottomY - rowRect.End.Y;
-                if (scaleChanged || MathF.Abs(dy) > 2f)
-                {
-                    charButtons.OffsetTop += dy;
-                    charButtons.OffsetBottom += dy;
-                }
+                if (scaleChanged || MathF.Abs(dx) > 2f || MathF.Abs(dy) > 2f)
+                    charButtons.GlobalPosition += new Vector2(dx, dy);
             }
         }
 
         if (asc != null && _snapshots.ContainsKey(asc.GetInstanceId()))
-            PrepareAscensionPanel(asc);
+            PrepareAscensionPanel(asc, safe);
 
         if (ascVisible && asc != null && row != null && _snapshots.ContainsKey(asc.GetInstanceId()))
         {
@@ -652,25 +673,67 @@ internal sealed class LandscapeMenuLayout
                     MathF.Abs(info.GlobalPosition.Y - m.InfoPanelY) > 4f)
                 {
                     ApplyCharInfoPanel(screen, info, m.InfoPanelX, m.InfoPanelY, targetScale);
-                    LandscapeSafeArea.EnsureReadableText(info, _fontSizes, _richFontSizes, _fontLimits);
+                    LandscapeSafeArea.EnsureReadableText(info, _fontSizes, _richFontSizes, _fontLimits, safe.ReadableFontUnits);
                 }
             }
         }
 
-        LayoutCharacterSelectCornerButtons(screen, safe, m.CornerButtonBottomY);
+        LayoutModeControls(screen, safe, m.CharRowTopY);
+    }
+
+    private void PadModeButtons(Control screen, LandscapeSafeBounds safe)
+    {
+        if (screen.GetNodeOrNull<Control>("%AscensionPanel") is { } panel)
+            PrepareAscensionPanel(panel, safe);
+        if (screen.GetType().FullName is not (PortraitMenuLayout.BlitzTypeName or PortraitMenuLayout.DreadTypeName)) return;
+        Pad(screen.GetNodeOrNull<Control>("%BlitzInfoButton") ?? screen.GetNodeOrNull<Control>("%DreadInfoButton"));
+        Pad(screen.GetNodeOrNull<Control>("RotatingTickbox"));
+
+        void Pad(Control? button)
+        {
+            if (button != null)
+                LandscapeSafeArea.EnsureHitPad(button, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders,
+                    clampTopToZero: true, topLimit: safe.Top, bottomLimit: safe.Bottom);
+        }
+    }
+
+    private void LayoutModeControls(Control screen, LandscapeSafeBounds safe, float characterTop)
+    {
+        var area = new Rect2(safe.Left, safe.Top, safe.Width, safe.Height);
+        switch (screen.GetType().FullName)
+        {
+            case PortraitMenuLayout.BlitzTypeName:
+                PortraitMenuLayout.LayoutBlitz(screen, area, c => Capture(c));
+                break;
+            case PortraitMenuLayout.DreadTypeName:
+                PortraitMenuLayout.LayoutDread(screen, area, characterTop, c => Capture(c));
+                break;
+        }
     }
 
     /// <summary>
     /// The Ascension panel shows only once a character with Ascension unlocked is picked, often after the screen's first
     /// layout, so its arrows' touch areas and its text size are set the first time it is seen.
     /// </summary>
-    private void PrepareAscensionPanel(Control asc)
+    private void PrepareAscensionPanel(Control asc, LandscapeSafeBounds safe)
     {
-        if (!asc.IsVisibleInTree() || !_preparedAscensionPanels.Add(asc.GetInstanceId())) return;
+        if (!safe.IsDesktopSized && !asc.IsVisibleInTree()) return;
+        if (!_preparedAscensionPanels.Add(asc.GetInstanceId())) return;
+        if (safe.IsDesktopSized)
+        {
+            foreach (string path in new[] { "HBoxContainer/LeftArrowContainer/LeftArrow", "HBoxContainer/RightArrowContainer/RightArrow" })
+                if (asc.GetNodeOrNull<Control>(path) is { } arrow)
+                    LandscapeSafeArea.EnsureHitPad(arrow, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
+            return;
+        }
+        // Three lines of rules need more height above the character row.
+        foreach (string path in new[] { "HBoxContainer/AscensionDescription/Description", "Background" })
+            if (asc.GetNodeOrNull<Control>(path) is { } part)
+                part.OffsetTop = Capture(part).InitialOffsetTop - 24f;
         foreach (Node child in asc.FindChildren("*", "", recursive: true, owned: false))
             if (child is Control c && PortraitAudit.IsTouchTarget(c))
-                LandscapeSafeArea.EnsureHitPad(c, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
-        LandscapeSafeArea.EnsureReadableText(asc, _fontSizes, _richFontSizes, _fontLimits);
+                LandscapeSafeArea.EnsureHitPad(c, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
+        LandscapeSafeArea.EnsureReadableText(asc, _fontSizes, _richFontSizes, _fontLimits, safe.ReadableFontUnits);
     }
 
     private static Rect2 AscensionBounds(Control asc)
@@ -690,30 +753,60 @@ internal sealed class LandscapeMenuLayout
         SetField(screen, "_infoPanelPosFinalVal", info.Position);
     }
 
-    private static bool IsButtonEnabled(Control button)
-    {
-        PropertyInfo? prop = button.GetType().GetProperty("IsEnabled", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        return prop == null || prop.GetValue(button) is true;
-    }
-
     private static void StopInfoSlide(Control screen)
     {
         if (GetField(screen, "_infoPanelTween") is Tween tween && tween.IsValid()) tween.Kill();
         SetField(screen, "_infoPanelTween", null);
     }
 
+    internal const string ModeRowName = "PhoneModeRow";
+
+    private static Control? GroupModeButtons(Control screen)
+    {
+        if (!screen.IsNodeReady()) return null;
+        var row = screen.GetNodeOrNull<Control>(ModeRowName);
+        if (row is { Visible: true }) return row;
+        // Steam's Stable build has no ButtonContainer: it anchors each mode button to the screen centre and scales it on hover,
+        // so the buttons are moved into one row here.
+        var buttons = screen.GetChildren().OfType<Control>().Where(c => c.HasNode("Description")).ToList();
+        if (buttons.Count == 0) return null;
+        if (row == null)
+        {
+            row = new Control { Name = ModeRowName, MouseFilter = Control.MouseFilterEnum.Ignore };
+            screen.AddChild(row);
+            screen.MoveChild(row, buttons[0].GetIndex());
+            row.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        }
+        foreach (var button in buttons) button.Reparent(row, keepGlobalTransform: false);
+        row.Visible = true;
+        return row;
+    }
+
     private void LayoutModeSubmenu(Control screen, LandscapeSafeBounds safe)
     {
-        if (screen.GetNodeOrNull<Control>("ButtonContainer") is not { } row || !row.IsVisibleInTree()) return;
-        Vector2 contentMin = row.GetCombinedMinimumSize();
-        if (contentMin.X <= 1f || contentMin.Y <= 1f)
+        if (screen.GetType().FullName == PortraitSubmenuLayout.CustomRunTypeName)
         {
-            int visible = row.GetChildren().OfType<Control>().Count(c => c.Visible);
-            if (visible == 0) return;
-            contentMin = new Vector2(visible * 362f, 705f);
+            if (screen.IsVisibleInTree()) LayoutCustomRun(screen, safe);
+            return;
+        }
+        var row = screen.GetNodeOrNull<Control>("ButtonContainer") ?? GroupModeButtons(screen);
+        if (row == null || !row.IsVisibleInTree()) return;
+        var buttons = row.GetChildren().OfType<Control>().Where(c => c.Visible && c.HasNode("Description")).ToList();
+        if (buttons.Count == 0) return;
+
+        Vector2 contentMin = row.GetCombinedMinimumSize();
+        float spanW = buttons.Max(b => b.Position.X + b.Size.X) - buttons.Min(b => b.Position.X);
+        float spanH = buttons.Max(b => b.Position.Y + b.Size.Y) - buttons.Min(b => b.Position.Y);
+        float rawW = Math.Max(contentMin.X, spanW);
+        float rawH = Math.Max(contentMin.Y, spanH);
+        if (rawW <= 1f || rawH <= 1f)
+        {
+            rawW = buttons.Count * 362f;
+            rawH = 705f;
         }
 
-        LandscapeModeSubmenuMetrics m = LandscapeLayoutMath.ComputeModeSubmenuLayout(safe, contentMin.X, contentMin.Y);
+        LandscapeModeSubmenuMetrics m = LandscapeLayoutMath.ComputeModeSubmenuLayout(
+            safe, rawW, rawH, leftReserve: 220f);
         PortraitControlSnapshot snap = Capture(row);
         row.PivotOffset = row.Size * 0.5f;
         row.Scale = new Vector2(m.Scale, m.Scale);
@@ -722,10 +815,8 @@ internal sealed class LandscapeMenuLayout
         row.OffsetTop = snap.InitialOffsetTop + m.OffsetDeltaY;
         row.OffsetBottom = snap.InitialOffsetBottom + m.OffsetDeltaY;
 
-        // Only the largest size is raised to 11 pt: the game fits each description to its fixed box between its smallest and
-        // largest size, so a longer one still shrinks to fit instead of running out of the card. The row's scale is used
-        // rather than the drawn one, which a card's hover animation changes.
-        int readable = (int)MathF.Ceiling(LandscapeLayoutMath.MinReadableFontUnits / m.Scale);
+        // Hover changes a button's scale. Use the row so text stays put and long descriptions can still shrink to fit.
+        int readable = (int)MathF.Ceiling(safe.ReadableFontUnits / m.Scale);
         foreach (Node node in row.FindChildren("Description", "RichTextLabel", recursive: true, owned: false))
         {
             var description = (Control)node;

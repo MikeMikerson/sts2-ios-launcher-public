@@ -11,9 +11,7 @@ internal sealed partial class LandscapeArchiveLayout
     internal const string SidebarScrollName = "LandscapeSidebarScroll";
     private const string SidebarColumnName = "Column";
     private const float SidebarWidth = 288f;
-    // 1.45 draws the sidebar's 22 unit labels at 11 points; its rows are then 55 to 61 units (19 to 21 points) tall, as in
-    // portrait. The landscape screen is not tall enough for that, so the sidebar scrolls.
-    private const float SidebarScale = 1.45f;
+    private const float MaxSidebarScale = 1.24f;
     private const float BackButtonGap = 16f;
     // A finger that moves this far scrolls the sidebar instead of pressing what it started on.
     private const float DragThreshold = 20f;
@@ -21,11 +19,7 @@ internal sealed partial class LandscapeArchiveLayout
     private readonly HashSet<ulong> _libraries = new();
     private readonly Dictionary<ulong, (Control.MouseFilterEnum Filter, object? Threshold)> _sidebarInput = new();
 
-    /// <summary>
-    /// The card library: the sidebar drawn 1.45 times as large in a column that scrolls and ends above the back button, and
-    /// the grid starting at the column's edge. The grid's cards keep their size.
-    /// </summary>
-    private void LayoutCardLibrary(Control screen)
+    private void LayoutCardLibrary(Control screen, LandscapeSafeBounds safe)
     {
         if (!screen.IsNodeReady()) return;
         var scroll = screen.GetNodeOrNull<ScrollContainer>(SidebarScrollName);
@@ -49,9 +43,9 @@ internal sealed partial class LandscapeArchiveLayout
             _libraries.Add(screen.GetInstanceId());
         }
 
-        const float k = SidebarScale;
+        float k = LandscapeLayoutMath.ScaleForPhone(1.0f, MaxSidebarScale, safe.PhoneScaleFactor);
         // The size the text pass raises the sidebar's labels to, known before the sidebar has its scale.
-        int readable = (int)MathF.Ceiling(LandscapeLayoutMath.MinReadableFontUnits /
+        int readable = (int)MathF.Ceiling(safe.ReadableFontUnits /
             Math.Max(0.01f, Math.Abs(screen.GetGlobalTransformWithCanvas().Scale.Y) * k));
         float sidebarWidth = SidebarWidthFor(sidebar, readable);
         float columnWidth = sidebarWidth * k;
@@ -61,6 +55,10 @@ internal sealed partial class LandscapeArchiveLayout
 
         if (sidebar.GetNodeOrNull<Control>("MarginContainer") is { } margins)
         {
+            if (margins.GetNodeOrNull<Control>("TopVBox") is { } filters)
+                PortraitSubmenuLayout.SpaceRarityRows(filters, MathF.Ceiling(safe.TouchTarget / k), c => Capture(c));
+            if (safe.IsDesktopSized && margins.GetNodeOrNull<Control>("BottomVBox") is { } toggles)
+                PortraitSubmenuLayout.SpaceTickboxes(toggles, safe.TouchTarget, c => Capture(c));
             // The filters (TopVBox) and the tickboxes (BottomVBox) share the margins, one from the top and one from the
             // bottom, so the sidebar is as tall as both one above the other.
             float content = margins.GetThemeConstant("margin_top") + margins.GetThemeConstant("margin_bottom") + BackButtonGap

@@ -17,40 +17,87 @@ namespace STS2Mobile.GameHost;
 /// </summary>
 internal sealed class LandscapeCombatLayout
 {
-    private const float TextScale = 1.4f;
+    private const float MaxPhoneTextScale = 1.22f;
 
     private readonly Dictionary<Control, CreatureLabel> _labels = new();
     private readonly Dictionary<ulong, CombatDesktopState> _rooms = new();
+    private readonly Dictionary<ulong, float> _orbOrigins = new();
     private readonly Dictionary<ulong, bool> _handIndexVisible = new();
     private readonly HashSet<ulong> _wiredHolders = new();
+    private readonly HashSet<ulong> _wiredPiles = new();
+    private readonly Dictionary<ulong, Vector2> _preparedPiles = new();
+    private readonly Dictionary<ulong, Vector2> _pileIconScales = new();
+    private readonly Dictionary<ulong, (ulong TweenId, Vector2 Target)> _pileTweens = new();
     private readonly HandStillness _stillness = new();
     private readonly Dictionary<ulong, Control.MouseFilterEnum> _endTurnFilters = new();
     private readonly HashSet<ulong> _hitTargets = new();
     private readonly HashSet<ulong> _hitHolders = new();
-    // The enemies' intents on the canvas as the last frame drew them, kept clear of a card raised for reading.
-    private readonly List<UiRect> _intentRects = new();
+    private readonly CombatReadouts _readouts = new();
     private readonly List<UiRect> _enemyParts = new();
     private CombatReflection? _reflection;
     private bool _enabled;
+    private bool _aiming;
+    private float _textScale = MaxPhoneTextScale;
+    private float _minTextUnits = LandscapeLayoutMath.MinReadableFontUnits;
+
+    private static float TextScaleFor(LandscapeSafeBounds safe) =>
+        LandscapeLayoutMath.ScaleForPhone(1.0f, MaxPhoneTextScale, safe.PhoneScaleFactor);
+
+    private void SyncTextScale(float scale, float minUnits)
+    {
+        if (MathF.Abs(_textScale - scale) < 0.005f && MathF.Abs(_minTextUnits - minUnits) < 0.5f) return;
+        _textScale = scale;
+        _minTextUnits = minUnits;
+        if (_enabled)
+            foreach (CreatureLabel entry in _labels.Values)
+                entry.ApplyScale(_textScale, _minTextUnits);
+    }
 
     public void Track(Node node)
     {
-        if (node is not Control label) return;
+        if (node is not Control control) return;
+        string typeName = control.GetType().Name;
+        if (typeName is "NDrawPileButton" or "NDiscardPileButton" or "NExhaustPileButton")
+        {
+            ulong pileId = control.GetInstanceId();
+            if (_wiredPiles.Add(pileId))
+            {
+                control.Connect(Node.SignalName.Ready, Callable.From(() =>
+                {
+                    if (!_enabled || SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(control) || !control.IsInsideTree()) return;
+                    PreparePilePositionsOnReady(control);
+                }), (uint)GodotObject.ConnectFlags.OneShot);
+            }
+            return;
+        }
+        Control label = control;
         bool hp = label is Label && label.Name == "HpLabel" && label.Owner?.GetType().Name == "NHealthBar";
+        bool block = label is Label && label.Name == "BlockLabel" && label.Owner?.GetType().Name == "NHealthBar";
+        bool power = label is Label && label.Name == "AmountLabel" && label.Owner?.GetType().Name == "NPower";
         bool intent = label is RichTextLabel && label.Name == "Value" && label.Owner?.GetType().Name == "NIntent";
-        if ((!hp && !intent) || _labels.ContainsKey(label)) return;
+        bool name = label is Label && label.Name == "NameplateLabel" && label.GetParent()?.Name == "NameplateContainer";
+        if ((!hp && !block && !power && !intent && !name) || _labels.ContainsKey(label)) return;
 
         for (Node? parent = label.GetParent(); parent != null; parent = parent.GetParent())
         {
             if (parent.GetType().Name != "NCreature") continue;
             string? side = parent.GetParent()?.Name;
             if (side is not ("EnemyContainer" or "AllyContainer")) return;
-            var entry = new CreatureLabel(label, () => Untrack(label));
+            Control? foreground = hp || (intent && side == "EnemyContainer") ? label.Owner as Control : null;
+            var entry = new CreatureLabel(label, foreground, () => Untrack(label));
             _labels.Add(label, entry);
             label.TreeExiting += entry.OnExit;
-            if (_enabled) entry.Enlarge();
+            if (_enabled) entry.ApplyScale(_textScale, _minTextUnits);
+            if (_aiming) entry.SetAiming(true);
             return;
         }
+    }
+
+    public void SetAiming(bool aiming)
+    {
+        if (_aiming == aiming) return;
+        _aiming = aiming;
+        foreach (CreatureLabel entry in _labels.Values) entry.SetAiming(aiming);
     }
 
     public void SetEnabled(bool enabled)
@@ -59,28 +106,83 @@ internal sealed class LandscapeCombatLayout
         _enabled = enabled;
         foreach (CreatureLabel entry in _labels.Values)
         {
-            if (enabled) entry.Enlarge();
+            if (enabled) entry.ApplyScale(_textScale, _minTextUnits);
             else entry.Restore();
         }
         if (!enabled)
+        {
             RestoreCombatRooms();
+            RestoreOrbPositions();
+        }
     }
 
     public void OnProcessFrame(SceneTree tree, float relicsBottomY)
     {
         if (!_enabled || SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(tree.Root)) return;
+        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(tree.Root);
+        SyncTextScale(TextScaleFor(safe), safe.ReadableFontUnits);
+        if (safe.IsDesktopSized) RestoreCombatRooms();
+        else RestoreOrbPositions();
         CombatReflection refl = EnsureReflection();
         if (refl.GetActiveCombatRoom() is not Control room || !GodotObject.IsInstanceValid(room) || !room.IsInsideTree())
             return;
 
-        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(tree.Root);
+        if (safe.IsDesktopSized)
+        {
+            FitDesktopCounters(room, refl, safe);
+            return;
+        }
         ApplyCombatRoom(room, refl, safe, relicsBottomY, (float)room.GetProcessDeltaTime());
+    }
+
+    private void FitDesktopCounters(Control room, CombatReflection refl, LandscapeSafeBounds safe)
+    {
+        Control? ui = room.GetNodeOrNull<Control>("%CombatUi") ?? room.GetNodeOrNull<Control>("CombatUi");
+        if (ui != null && refl.StarCounterField?.GetValue(ui) is Control stars && stars.IsVisibleInTree() &&
+            refl.EnergyCounterField?.GetValue(ui) is Control energy && stars.GetParent() == energy &&
+            energy.GetParent() is Control holder)
+        {
+            // Combat activation reparents Stars under Energy using the opening canvas height.
+            float starTop = safe.CanvasHeight - 212f;
+            float energyTop = Math.Min(806f, starTop - LandscapeLayoutMath.EnergySize - 12f);
+            holder.Position = new Vector2(holder.Position.X, energyTop);
+            stars.Position = new Vector2(stars.Position.X, starTop - energyTop);
+        }
+
+        if (refl.RoomCreatureNodesField?.GetValue(room) is not System.Collections.IEnumerable creatures) return;
+        foreach (object creature in creatures)
+        {
+            if (creature is not Control actor || !actor.IsVisibleInTree() ||
+                refl.CreatureOrbManagerProp?.GetValue(actor) is not Control orbs || !orbs.IsVisibleInTree()) continue;
+            ulong id = orbs.GetInstanceId();
+            float home = _orbOrigins.GetValueOrDefault(id, orbs.Position.X);
+            float x = home;
+            float scale = Math.Max(0.01f, actor.GetGlobalTransformWithCanvas().Scale.X);
+            foreach (Node child in orbs.FindChildren("Bounds", "Control", recursive: true, owned: false))
+            {
+                if (child is not Control bounds || !bounds.IsVisibleInTree()) continue;
+                float left = bounds.GetGlobalTransformWithCanvas().Origin.X;
+                x = Math.Max(x, orbs.Position.X + (safe.Left + 12f - left) / scale);
+            }
+            if (Math.Abs(orbs.Position.X - x) < 0.5f) continue;
+            _orbOrigins[id] = home;
+            orbs.Position = new Vector2(x, orbs.Position.Y);
+        }
+    }
+
+    private void RestoreOrbPositions()
+    {
+        foreach (var (id, x) in _orbOrigins)
+            if (GodotObject.InstanceFromId(id) is Control orbs) orbs.Position = new Vector2(x, orbs.Position.Y);
+        _orbOrigins.Clear();
     }
 
     public void OnFramePreDraw(SceneTree tree)
     {
         if (!_enabled || SafeAreaCanvas.IsPortrait || !GodotObject.IsInstanceValid(tree.Root))
             return;
+        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(tree.Root);
+        if (safe.IsDesktopSized) return;
         CombatReflection refl = EnsureReflection();
         if (refl.GetActiveCombatRoom() is not Control room || !GodotObject.IsInstanceValid(room) || !room.IsInsideTree())
             return;
@@ -89,7 +191,6 @@ internal sealed class LandscapeCombatLayout
         Control? hand = ui?.GetNodeOrNull<Control>("%Hand") ?? ui?.GetNodeOrNull<Control>("Hand");
         if (hand == null) return;
 
-        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(tree.Root);
         bool hasStar = ui != null && refl.StarCounterField?.GetValue(ui) is CanvasItem star && star.IsVisibleInTree();
         LandscapeCombatHudLayout hud = LandscapeLayoutMath.ComputeCombatHud(safe, hasStar);
         SyncHand(hand, refl, safe, hud);
@@ -97,21 +198,35 @@ internal sealed class LandscapeCombatLayout
 
     public void Detach()
     {
+        SetAiming(false);
         SetEnabled(false);
         foreach ((Control label, CreatureLabel entry) in _labels)
             label.TreeExiting -= entry.OnExit;
         _labels.Clear();
         _wiredHolders.Clear();
+        _wiredPiles.Clear();
+        _preparedPiles.Clear();
+        _pileTweens.Clear();
     }
 
     public void PruneDead()
     {
+        _readouts.PruneDead();
+        foreach (ulong id in _orbOrigins.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList())
+            _orbOrigins.Remove(id);
         var deadRooms = new List<ulong>();
         foreach (ulong id in _rooms.Keys)
             if (!GodotObject.IsInstanceIdValid(id)) deadRooms.Add(id);
         foreach (ulong id in deadRooms) _rooms.Remove(id);
 
         _wiredHolders.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
+        _wiredPiles.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
+        foreach (ulong id in _pileIconScales.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList())
+            _pileIconScales.Remove(id);
+        foreach (ulong id in _preparedPiles.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList())
+            _preparedPiles.Remove(id);
+        foreach (ulong id in _pileTweens.Keys.Where(k => !GodotObject.IsInstanceIdValid(k)).ToList())
+            _pileTweens.Remove(id);
         _hitTargets.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
         _hitHolders.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
         var deadLabels = new List<ulong>();
@@ -122,6 +237,7 @@ internal sealed class LandscapeCombatLayout
 
     private void RestoreCombatRooms()
     {
+        _readouts.Restore();
         CombatReflection refl = EnsureReflection();
         RestoreEndTurnFilters();
         LandscapeSafeArea.RemoveHitPads(_hitTargets, _hitHolders);
@@ -129,6 +245,10 @@ internal sealed class LandscapeCombatLayout
             if (GodotObject.InstanceFromId(id) is Label label && GodotObject.IsInstanceValid(label))
                 label.Visible = visible;
         _handIndexVisible.Clear();
+        foreach ((ulong id, Vector2 scale) in _pileIconScales)
+            if (GodotObject.InstanceFromId(id) is Control icon && GodotObject.IsInstanceValid(icon))
+                icon.Scale = scale;
+        _pileIconScales.Clear();
 
         foreach ((ulong id, CombatDesktopState state) in _rooms)
         {
@@ -136,6 +256,8 @@ internal sealed class LandscapeCombatLayout
                 state.Restore(room, refl);
         }
         _rooms.Clear();
+        _preparedPiles.Clear();
+        _pileTweens.Clear();
     }
 
     private void ApplyCombatRoom(
@@ -165,12 +287,11 @@ internal sealed class LandscapeCombatLayout
             KeepEndTurnUnlitWhileHolding(ui, hand, refl);
         }
 
-        LiftStageClearOfHand(room, hand, state, safe, hud, relicsBottomY, delta);
+        LiftStageClearOfHand(room, state, safe, hud, relicsBottomY, delta);
     }
 
     private void LiftStageClearOfHand(
         Control room,
-        Control? hand,
         CombatDesktopState state,
         LandscapeSafeBounds safe,
         LandscapeCombatHudLayout hud,
@@ -183,11 +304,13 @@ internal sealed class LandscapeCombatLayout
         Control? enemy = scene.GetNodeOrNull<Control>("%EnemyContainer") ?? scene.GetNodeOrNull<Control>("EnemyContainer");
         if (ally == null && enemy == null) return;
 
-        float handTopY = ComputeRestingHandTopY(hand, safe, hud);
+        float handTopY = ComputeRestingHandTopY(safe, hud);
         float highestTop = float.MaxValue;
         float lowestHpBottom = 0f;
+        float allyLeft = float.MaxValue;
         float allyRight = 0f;
-        _intentRects.Clear();
+        float currentShift = ally == null ? 0f : ally.Position.X - scene.Size.X * 0.5f;
+        _readouts.BeginFrame();
         _enemyParts.Clear();
 
         foreach (Control? group in new[] { ally, enemy })
@@ -196,23 +319,22 @@ internal sealed class LandscapeCombatLayout
             foreach (Node child in group.GetChildren())
             {
                 if (child is not Control creature || !creature.IsVisibleInTree()) continue;
-                foreach (Control part in FindStageControls(creature))
+                foreach (Control part in CombatReadouts.VisibleParts(creature))
                 {
                     string typeName = part.GetType().Name;
-                    // The health bar's root has no size; the bar itself is its HpBarContainer.
-                    Control measured = typeName == "NHealthBar" ? part.GetNodeOrNull<Control>("%HpBarContainer") ?? part : part;
-                    Rect2 rect = measured.GetGlobalRect();
-                    if (!rect.HasArea()) continue;
+                    Rect2 rect = _readouts.Measure(part, safe.ReadableFontUnits);
+                    if (!rect.HasArea() || typeName == "NPower") continue;
                     float unliftedTop = rect.Position.Y + state.AppliedStageLift;
                     float unliftedBottom = rect.End.Y + state.AppliedStageLift;
                     if (group == enemy)
                         _enemyParts.Add(new UiRect(rect.Position.X + state.AppliedEnemyShift, unliftedTop, rect.Size.X, rect.Size.Y));
                     else
-                        allyRight = Math.Max(allyRight, rect.End.X);
-                    if (typeName == "NIntent" || group == enemy)
+                    {
+                        allyLeft = Math.Min(allyLeft, rect.Position.X - currentShift);
+                        allyRight = Math.Max(allyRight, rect.End.X - currentShift);
+                    }
+                    if (typeName is "NIntent" or "NOrb" || group == enemy)
                         highestTop = Math.Min(highestTop, unliftedTop);
-                    if (typeName == "NIntent")
-                        _intentRects.Add(new UiRect(rect.Position.X - 8f, rect.Position.Y - 8f, rect.Size.X + 16f, rect.Size.Y + 16f));
                     if (typeName == "NHealthBar")
                         lowestHpBottom = Math.Max(lowestHpBottom, unliftedBottom);
                 }
@@ -236,8 +358,9 @@ internal sealed class LandscapeCombatLayout
         // End Turn stands higher than the tucked hand at the right edge, so the right-most enemy can reach under it.
         float lift = targetLift;
         var parts = _enemyParts.Select(p => p with { Y = p.Y - lift }).ToList();
+        float targetAllyShift = Math.Max(0f, safe.Left + 12f - allyLeft);
         (float targetShift, float extraLift) = LandscapeLayoutMath.ComputeStageClearOfEndTurn(
-            parts, LandscapeLayoutMath.EndTurnRect(hud), allyRight, clearance: 28f, allyGap: 60f);
+            parts, hud.EndTurnTarget, allyRight + targetAllyShift, clearance: 28f, allyGap: 60f, safe.Right);
         if (extraLift > 0f && highestTop < float.MaxValue)
             targetLift = Math.Max(targetLift, Math.Min(targetLift + extraLift, highestTop - (relicsBottomY + 18f)));
 
@@ -245,6 +368,7 @@ internal sealed class LandscapeCombatLayout
         {
             state.AppliedStageLift = targetLift;
             state.AppliedEnemyShift = targetShift;
+            state.AppliedAllyShift = targetAllyShift;
             state.StageLiftInitialized = true;
         }
         else
@@ -252,49 +376,24 @@ internal sealed class LandscapeCombatLayout
             float alpha = 1f - MathF.Exp(-10f * Math.Max(0.001f, delta));
             state.AppliedStageLift = Mathf.Lerp(state.AppliedStageLift, targetLift, alpha);
             state.AppliedEnemyShift = Mathf.Lerp(state.AppliedEnemyShift, targetShift, alpha);
+            state.AppliedAllyShift = Mathf.Lerp(state.AppliedAllyShift, targetAllyShift, alpha);
         }
 
         Vector2 baseCenter = scene.Size * 0.5f;
         Vector2 lifted = new(baseCenter.X, baseCenter.Y - state.AppliedStageLift);
-        if (ally != null) ally.Position = lifted;
+        if (ally != null) ally.Position = lifted with { X = lifted.X + state.AppliedAllyShift };
         if (enemy != null) enemy.Position = lifted with { X = lifted.X - state.AppliedEnemyShift };
     }
 
-    private static float ComputeRestingHandTopY(Control? hand, LandscapeSafeBounds safe, LandscapeCombatHudLayout hud)
+    private static float ComputeRestingHandTopY(LandscapeSafeBounds safe, LandscapeCombatHudLayout hud)
     {
-        int count = 5;
-        if (hand != null && (hand.GetNodeOrNull<Control>("%CardHolderContainer") ?? hand.GetNodeOrNull<Control>("CardHolderContainer")) is { } container)
-        {
-            int visible = 0;
-            foreach (Node child in container.GetChildren())
-            {
-                if (child is Control holder && !holder.IsQueuedForDeletion() && holder.IsVisibleInTree() &&
-                    holder.GetType().FullName == "MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder")
-                    visible++;
-            }
-            if (visible > 0) count = visible;
-        }
-
-        // The stage always clears the tucked hand: choosing cards from the hand is brief, and moving the creatures for it
-        // would make them jump.
+        // Use the tallest tucked hand (5 cards, center slot) so creatures and health bars stay still
+        // while cards are drawn or played across hand sizes.
         PortraitCardSlot centerSlot = LandscapeLayoutMath.ComputeHandCardSlot(
-            count, count / 2, focusedIndex: -1, playable: true, handDisabled: false, tucked: true,
+            5, 2, focusedIndex: -1, playable: true, handDisabled: false, tucked: true,
             safe, hud.HandLeft, hud.HandRight, hud.HandBottomY);
         float centerY = safe.CanvasHeight + centerSlot.LocalY;
         return centerY - LandscapeLayoutMath.CardHeight * 0.5f * centerSlot.Scale;
-    }
-
-    private static IEnumerable<Control> FindStageControls(Node root)
-    {
-        var stack = new Stack<Node>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            Node n = stack.Pop();
-            if (n is Control c && c.IsVisibleInTree() && c.GetType().Name is "NIntent" or "NHealthBar")
-                yield return c;
-            foreach (Node child in n.GetChildren()) stack.Push(child);
-        }
     }
 
     private void SyncHand(Control hand, CombatReflection refl, LandscapeSafeBounds safe, LandscapeCombatHudLayout hud)
@@ -361,7 +460,7 @@ internal sealed class LandscapeCombatLayout
 
             bool isFocused = focusedIndex == i;
             if (isFocused && tucked && !holding && holder == PhoneTouchCards.RaisedHolder)
-                slot = LandscapeLayoutMath.ComputeReadingCardSlot(activeHolders.Count, slot.LocalX, safe, _intentRects);
+                slot = LandscapeLayoutMath.ComputeReadingCardSlot(activeHolders.Count, slot.LocalX, safe, _readouts.Intents, _readouts.Counters);
             var slotPos = new Vector2(slot.LocalX, slot.LocalY);
             var slotScale = new Vector2(slot.Scale, slot.Scale);
             Vector2 currentTargetPos = (Vector2)(refl.HolderTargetPosField?.GetValue(holder) ?? holder.Position);
@@ -375,21 +474,6 @@ internal sealed class LandscapeCombatLayout
 
             ApplyHolderTargets(holder, refl, slot, isFocused, retargeted);
             _stillness.Record(holder, slotPos, slotScale, slot.AngleDegrees);
-        }
-
-        // Keep the hand selection confirm button clear of notch/Home indicator only while selection mode is active and it is onscreen.
-        if (hand.GetNodeOrNull<Control>("%SelectModeConfirmButton") is { } confirmBtn &&
-            confirmBtn.IsVisibleInTree() &&
-            confirmBtn.GetType().GetProperty("IsEnabled")?.GetValue(confirmBtn) is true)
-        {
-            LandscapeSafeArea.EnsureHitPad(confirmBtn, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
-            Rect2 rect = confirmBtn.GetGlobalRect();
-            if (rect.Position.X < safe.CanvasWidth - 20f && (rect.End.X > safe.Right - 12f || rect.End.Y > safe.Bottom - 10f))
-            {
-                float dx = Math.Min(0f, (safe.Right - 12f) - rect.End.X);
-                float dy = Math.Min(0f, (safe.Bottom - 10f) - rect.End.Y);
-                confirmBtn.GlobalPosition += new Vector2(dx, dy);
-            }
         }
     }
 
@@ -422,6 +506,7 @@ internal sealed class LandscapeCombatLayout
         {
             CombatReflection refl = EnsureReflection();
             LandscapeSafeBounds safe = LandscapeSafeArea.Measure(window);
+            if (safe.IsDesktopSized) return;
             Control? ui = hand.GetParent() as Control;
             bool hasStar = ui != null && refl.StarCounterField?.GetValue(ui) is CanvasItem star && star.IsVisibleInTree();
             LandscapeCombatHudLayout hud = LandscapeLayoutMath.ComputeCombatHud(safe, hasStar);
@@ -499,14 +584,11 @@ internal sealed class LandscapeCombatLayout
         if (refl.StarCounterField?.GetValue(ui) is Control starCounter && starCounter.IsVisibleInTree())
         {
             starCounter.Scale = new Vector2(hud.StarScale, hud.StarScale);
-            if (starCounter.GetParent()?.Name == "CombatUi")
-            {
-                starCounter.AnchorLeft = 0f;
-                starCounter.AnchorRight = 0f;
-                starCounter.AnchorTop = 0f;
-                starCounter.AnchorBottom = 0f;
-                starCounter.Position = new Vector2(hud.StarX, hud.StarY);
-            }
+            // Combat activation moves Stars into Energy so the two animate together.
+            Vector2 position = new(hud.StarX, hud.StarY);
+            if (starCounter.GetParent() == ui) starCounter.Position = position;
+            else if (ReferenceEquals(starCounter.GetParent(), refl.EnergyCounterField?.GetValue(ui)))
+                starCounter.Position = position - new Vector2(hud.EnergyX, hud.EnergyY);
         }
 
         if (refl.FoolCombatUiField?.GetValue(ui) is Control foolUi && foolUi.IsVisibleInTree())
@@ -522,7 +604,7 @@ internal sealed class LandscapeCombatLayout
         {
             endTurn.PivotOffset = new Vector2(110f, 45f);
             endTurn.Scale = new Vector2(hud.EndTurnScale, hud.EndTurnScale);
-            LandscapeSafeArea.EnsureHitPad(endTurn, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+            LandscapeSafeArea.EnsureHitPad(endTurn, hud.EndTurnTarget.Width, hud.EndTurnTarget.Height, _hitTargets, _hitHolders);
 
             if (refl.EndTurnPosTweenField?.GetValue(endTurn) is Tween posTween)
             {
@@ -555,12 +637,12 @@ internal sealed class LandscapeCombatLayout
             int pingState = Convert.ToInt32(refl.PingStateField?.GetValue(pingBtn) ?? 2);
             bool pingHidden = pingState == 2;
             pingBtn.Position = new Vector2(pingHidden ? hud.PingHideX : hud.PingShowX, hud.PingShowY);
-            LandscapeSafeArea.EnsureHitPad(pingBtn, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+            LandscapeSafeArea.EnsureHitPad(pingBtn, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
         }
 
         if ((room.GetNodeOrNull<Control>("%ProceedButton") ?? room.GetNodeOrNull<Control>("ProceedButton")) is { } proceedBtn)
         {
-            LandscapeSafeArea.EnsureHitPad(proceedBtn, 0f, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+            LandscapeSafeArea.EnsureHitPad(proceedBtn, 0f, safe.TouchTarget, _hitTargets, _hitHolders);
             bool enabled = (bool)(refl.ButtonIsEnabledProp?.GetValue(proceedBtn) ?? false);
             if (enabled)
             {
@@ -584,26 +666,81 @@ internal sealed class LandscapeCombatLayout
         if ((ui.GetNodeOrNull<Control>("%CombatPileContainer") ?? ui.GetNodeOrNull<Control>("CombatPileContainer")) is { } pileContainer)
         {
             if ((pileContainer.GetNodeOrNull<Control>("%DrawPile") ?? pileContainer.GetNodeOrNull<Control>("DrawPile")) is { } drawPile)
-                LayoutPile(drawPile, refl, new Vector2(hud.DrawShowX, hud.DrawShowY), new Vector2(hud.DrawHideX, hud.DrawHideY), hud.PileScale);
+                LayoutPile(drawPile, refl, new Vector2(hud.DrawShowX, hud.DrawShowY), new Vector2(hud.DrawHideX, hud.DrawHideY), hud.PileScale, safe.TouchTarget);
             if ((pileContainer.GetNodeOrNull<Control>("%DiscardPile") ?? pileContainer.GetNodeOrNull<Control>("DiscardPile")) is { } discardPile)
-                LayoutPile(discardPile, refl, new Vector2(hud.DiscardShowX, hud.DiscardShowY), new Vector2(hud.DiscardHideX, hud.DiscardHideY), hud.PileScale);
+                LayoutPile(discardPile, refl, new Vector2(hud.DiscardShowX, hud.DiscardShowY), new Vector2(hud.DiscardHideX, hud.DiscardHideY), hud.PileScale, safe.TouchTarget);
             if ((pileContainer.GetNodeOrNull<Control>("%ExhaustPile") ?? pileContainer.GetNodeOrNull<Control>("ExhaustPile")) is { } exhaustPile)
-                LayoutPile(exhaustPile, refl, new Vector2(hud.ExhaustShowX, hud.ExhaustShowY), new Vector2(hud.ExhaustHideX, hud.ExhaustShowY), hud.PileScale);
+                LayoutPile(exhaustPile, refl, new Vector2(hud.ExhaustShowX, hud.ExhaustShowY), new Vector2(hud.ExhaustHideX, hud.ExhaustShowY), hud.PileScale, safe.TouchTarget);
         }
     }
 
-    private void LayoutPile(Control pile, CombatReflection refl, Vector2 showPos, Vector2 hidePos, float scale)
+    private void PreparePilePositionsOnReady(Control pile)
+    {
+        if (pile.GetWindow() is not { } window) return;
+        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(window);
+        if (safe.IsDesktopSized) return;
+        LandscapeCombatHudLayout hud = LandscapeLayoutMath.ComputeCombatHud(safe, hasStarCounter: false);
+        (Vector2 showPos, Vector2 hidePos) = pile.GetType().Name switch
+        {
+            "NDrawPileButton" => (new Vector2(hud.DrawShowX, hud.DrawShowY), new Vector2(hud.DrawHideX, hud.DrawHideY)),
+            "NDiscardPileButton" => (new Vector2(hud.DiscardShowX, hud.DiscardShowY), new Vector2(hud.DiscardHideX, hud.DiscardHideY)),
+            _ => (new Vector2(hud.ExhaustShowX, hud.ExhaustShowY), new Vector2(hud.ExhaustHideX, hud.ExhaustShowY)),
+        };
+        CombatReflection refl = EnsureReflection();
+        refl.PileShowPosField?.SetValue(pile, showPos);
+        refl.PileHidePosField?.SetValue(pile, hidePos);
+        _preparedPiles[pile.GetInstanceId()] = showPos;
+    }
+
+    private void LayoutPile(Control pile, CombatReflection refl, Vector2 showPos, Vector2 hidePos, float scale, float touchTarget)
     {
         pile.PivotOffset = new Vector2(40f, 40f);
         pile.Scale = new Vector2(scale, scale);
-        LandscapeSafeArea.EnsureHitPad(pile, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+        if (pile.GetType().Name != "NExhaustPileButton" && pile.GetNodeOrNull<Control>("Icon") is { } icon)
+        {
+            ulong iconId = icon.GetInstanceId();
+            _pileIconScales.TryAdd(iconId, icon.Scale);
+            icon.Scale = _pileIconScales[iconId] * ((1f + scale) / (2f * scale));
+        }
+        LandscapeSafeArea.EnsureHitPad(pile, touchTarget, touchTarget, _hitTargets, _hitHolders);
+
+        ulong id = pile.GetInstanceId();
+        bool alreadyPrepared = _preparedPiles.TryGetValue(id, out Vector2 prevShow) &&
+            prevShow.DistanceSquaredTo(showPos) <= 0.25f;
+        bool gameResetPositions = refl.PileShowPosField?.GetValue(pile) is Vector2 currentShow &&
+            currentShow.DistanceSquaredTo(showPos) > 0.25f;
+        if (gameResetPositions)
+            alreadyPrepared = false;
 
         refl.PileShowPosField?.SetValue(pile, showPos);
         refl.PileHidePosField?.SetValue(pile, hidePos);
+        _preparedPiles[id] = showPos;
 
-        if (refl.PilePosTweenField?.GetValue(pile) is Tween tween && tween.IsRunning())
+        if (refl.PilePosTweenField?.GetValue(pile) is Tween tween && tween.IsValid() && tween.IsRunning())
+        {
+            if (pile.Visible && refl.IsCombatInProgress())
+            {
+                ulong tweenId = tween.GetInstanceId();
+                bool tracked = _pileTweens.TryGetValue(id, out (ulong TweenId, Vector2 Target) state) &&
+                    state.TweenId == tweenId;
+                if (tracked && state.Target.DistanceSquaredTo(showPos) <= 0.25f) return;
+                if (!tracked && alreadyPrepared)
+                {
+                    _pileTweens[id] = (tweenId, showPos);
+                    return;
+                }
+                tween.Kill();
+                Tween retargeted = pile.CreateTween();
+                retargeted.TweenProperty(pile, "position", showPos, 0.5)
+                    .SetEase(Tween.EaseType.Out)
+                    .SetTrans(Tween.TransitionType.Expo);
+                refl.PilePosTweenField.SetValue(pile, retargeted);
+                _pileTweens[id] = (retargeted.GetInstanceId(), showPos);
+            }
             return;
-        if (pile.Visible && refl.IsCombatInProgress())
+        }
+        _pileTweens.Remove(id);
+        if (pile.Visible && refl.IsCombatInProgress() && pile.Position.DistanceSquaredTo(showPos) > 0.5f)
             pile.Position = showPos;
     }
 
@@ -639,42 +776,100 @@ internal sealed class LandscapeCombatLayout
     {
         if (!_labels.Remove(label, out CreatureLabel? entry)) return;
         label.TreeExiting -= entry.OnExit;
+        if (_aiming) entry.SetAiming(false);
         if (_enabled) entry.Restore();
     }
 
     private CombatReflection EnsureReflection() => _reflection ??= new CombatReflection(typeof(NGame).Assembly);
 
-    private sealed class CreatureLabel(Control label, Action onExit)
+    private sealed class CreatureLabel(Control label, Control? foreground, Action onExit)
     {
         public Action OnExit { get; } = onExit;
 
         private Vector2 _scale;
+        private Vector2 _pivot;
         private int _fontSize;
         private bool _hadFontOverride;
+        private bool _captured;
+        private (int Index, bool Relative) _order;
 
-        public void Enlarge()
+        public void SetAiming(bool aiming)
         {
-            if (label is Label hp)
+            if (foreground == null || !GodotObject.IsInstanceValid(foreground)) return;
+            if (aiming)
             {
-                _hadFontOverride = hp.HasThemeFontSizeOverride("font_size");
-                _fontSize = hp.GetThemeFontSize("font_size");
-                hp.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(_fontSize * TextScale));
+                // The arrow draws at 1 on the shared canvas. The combat scene starts below it at -10.
+                _order = (foreground.ZIndex, foreground.ZAsRelative);
+                foreground.ZAsRelative = false;
+                foreground.ZIndex = 2;
             }
             else
             {
-                _scale = label.Scale;
-                label.Scale = _scale * TextScale;
+                foreground.ZIndex = _order.Index;
+                foreground.ZAsRelative = _order.Relative;
             }
+        }
+
+        public void ApplyScale(float scale, float minFontUnits)
+        {
+            if (label.Name == "NameplateLabel")
+            {
+                if (!_captured) _fontSize = label.Get("MaxFontSize").AsInt32();
+                _captured = true;
+                SetNameLimit(scale > 1.001f ? Math.Max(_fontSize, Mathf.RoundToInt(minFontUnits)) : _fontSize);
+                return;
+            }
+            if (!_captured)
+            {
+                _captured = true;
+                if (label is Label hp && label.Name != "BlockLabel")
+                {
+                    _hadFontOverride = hp.HasThemeFontSizeOverride("font_size");
+                    _fontSize = hp.GetThemeFontSize("font_size");
+                }
+                else
+                {
+                    _scale = label.Scale;
+                    _pivot = label.PivotOffset;
+                }
+            }
+            if (scale <= 1.001f)
+            {
+                Restore();
+                return;
+            }
+            if (label is Label amount && label.Name != "BlockLabel")
+            {
+                amount.AddThemeFontSizeOverride("font_size", Math.Max(Mathf.RoundToInt(_fontSize * scale), Mathf.RoundToInt(minFontUnits)));
+            }
+            else
+            {
+                label.PivotOffset = label.Size * 0.5f;
+                label.Scale = _scale * (label is RichTextLabel ? 1f + (scale - 1f) * 1.5f : scale);
+            }
+        }
+
+        private void SetNameLimit(int size)
+        {
+            if (label.Get("MaxFontSize").AsInt32() == size) return;
+            label.Set("MaxFontSize", size);
+            if (label.IsNodeReady() && label.IsInsideTree()) label.Call("AdjustFontSize");
         }
 
         public void Restore()
         {
-            if (label is Label hp)
+            if (!_captured) return;
+            if (label.Name == "NameplateLabel") SetNameLimit(_fontSize);
+            else if (label is Label hp && label.Name != "BlockLabel")
             {
                 if (_hadFontOverride) hp.AddThemeFontSizeOverride("font_size", _fontSize);
                 else hp.RemoveThemeFontSizeOverride("font_size");
             }
-            else label.Scale = _scale;
+            else
+            {
+                label.Scale = _scale;
+                label.PivotOffset = _pivot;
+            }
         }
     }
 
@@ -684,6 +879,7 @@ internal sealed class LandscapeCombatLayout
         public bool StageLiftInitialized;
         public float AppliedStageLift;
         public float AppliedEnemyShift;
+        public float AppliedAllyShift;
 
         private readonly float _energyAnchorTop, _energyAnchorBottom, _energyOffLeft, _energyOffTop, _energyOffRight, _energyOffBottom;
         private readonly Vector2 _energyScale, _starScale, _starPos, _foolPos;

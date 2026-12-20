@@ -23,7 +23,6 @@ internal sealed class LandscapeOverlayLayout
     private const string ChooseCardTypeName = CardSelectionNamespace + ".NChooseACardSelectionScreen";
     private const string PeekButtonTypeName = "MegaCrit.Sts2.Core.Nodes.Combat.NPeekButton";
     private const string PotionPopupTypeName = "MegaCrit.Sts2.Core.Nodes.Potions.NPotionPopup";
-    private const string VerticalPopupTypeName = PortraitOverlayLayout.VerticalPopupTypeName;
     private const string UpgradeTickboxTypeName = "MegaCrit.Sts2.Core.Nodes.Screens.InspectScreens.NUpgradePreviewTickbox";
     private const string InspectCardScreenTypeName = "MegaCrit.Sts2.Core.Nodes.Screens.NInspectCardScreen";
     private const BindingFlags InstAll = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -117,7 +116,7 @@ internal sealed class LandscapeOverlayLayout
                 _potionPopups.Add(id);
                 tracked = true;
                 break;
-            case VerticalPopupTypeName:
+            case PortraitOverlayLayout.VerticalPopupTypeName or PortraitOverlayLayout.DreadDisclaimerTypeName or PortraitOverlayLayout.BlitzDisclaimerTypeName:
                 _verticalPopups.Add(id);
                 tracked = true;
                 break;
@@ -136,6 +135,7 @@ internal sealed class LandscapeOverlayLayout
         Window? window = root != null && GodotObject.IsInstanceValid(root) ? root : WindowOf(control);
         if (window == null) return true;
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(window);
+        if (safe.IsDesktopSized) return true;
 
         // Size Choose/Skip and Choose-a-Card before _Ready so opening tweens measure the final landscape row.
         if (typeName == ChooseCardTypeName) LayoutChooseCard(control, safe);
@@ -147,14 +147,18 @@ internal sealed class LandscapeOverlayLayout
     public void Apply(Window root)
     {
         LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
-        UpdateAll(safe);
+        if (!safe.IsDesktopSized) UpdatePhoneOverlays(safe);
+        else
+            foreach (ulong id in _choiceButtonIds)
+                if (GetLive(id) is { } button && button.IsVisibleInTree())
+                    LandscapeSafeArea.PadPopupButton(button, safe.TouchTarget, _hitTargets, _hitHolders);
+        foreach (ulong id in _verticalPopups)
+            if (GetLive(id) is { } popup) LayoutVerticalPopup(popup, safe);
+        foreach (ulong id in _inspectTickboxes)
+            if (GetLive(id) is { } tickbox) GrowInspectTickbox(tickbox, safe);
     }
 
-    public void OnProcessFrame(Window root)
-    {
-        LandscapeSafeBounds safe = LandscapeSafeArea.Measure(root);
-        UpdateAll(safe);
-    }
+    public void OnProcessFrame(Window root) => Apply(root);
 
     public void Restore()
     {
@@ -215,7 +219,7 @@ internal sealed class LandscapeOverlayLayout
             set.RemoveWhere(id => !GodotObject.IsInstanceIdValid(id));
     }
 
-    private void UpdateAll(LandscapeSafeBounds safe)
+    private void UpdatePhoneOverlays(LandscapeSafeBounds safe)
     {
         foreach (ulong id in _chooseCardScreens)
             if (GetLive(id) is { } screen) LayoutChooseCard(screen, safe);
@@ -225,10 +229,6 @@ internal sealed class LandscapeOverlayLayout
             if (GetLive(id) is { } peek) PlacePeekButton(peek, safe);
         foreach (ulong id in _potionPopups)
             if (GetLive(id) is { } popup) FitPotionPopup(popup, safe);
-        foreach (ulong id in _verticalPopups)
-            if (GetLive(id) is { } popup) LayoutVerticalPopup(popup, safe);
-        foreach (ulong id in _inspectTickboxes)
-            if (GetLive(id) is { } tickbox) GrowInspectTickbox(tickbox, safe);
     }
 
     private void LayoutChooseCard(Control screen, LandscapeSafeBounds safe)
@@ -250,7 +250,8 @@ internal sealed class LandscapeOverlayLayout
         {
             PortraitControlSnapshot snap = Capture(bannerTitle);
             Vector2 pivot = bannerTitle.Size * 0.5f;
-            Vector2 titleScale = snap.InitialScale * 1.25f;
+            float titleScaleFactor = LandscapeLayoutMath.ScaleForPhone(1.0f, 1.12f, safe.PhoneScaleFactor);
+            Vector2 titleScale = snap.InitialScale * titleScaleFactor;
             if (!bannerTitle.PivotOffset.IsEqualApprox(pivot)) bannerTitle.PivotOffset = pivot;
             if (!bannerTitle.Scale.IsEqualApprox(titleScale)) bannerTitle.Scale = titleScale;
         }
@@ -318,7 +319,7 @@ internal sealed class LandscapeOverlayLayout
             }
         }
 
-        // Keep HBoxContainer rows (card reward alternatives) clear of the Home indicator after growing to 44 pt.
+        // Keep HBoxContainer rows (card reward alternatives) clear of the Home indicator after growing/padding to 44 pt.
         if (button.GetParent() is HBoxContainer box && box.IsVisibleInTree())
         {
             Rect2 rect = box.GetGlobalRect();
@@ -330,6 +331,7 @@ internal sealed class LandscapeOverlayLayout
                 box.OffsetBottom -= overflow;
             }
         }
+        LandscapeSafeArea.EnsureHitPad(button, 0f, safe.TouchTarget, _hitTargets, _hitHolders, bottomLimit: safe.Bottom - 6f);
         return size;
     }
 
@@ -340,7 +342,8 @@ internal sealed class LandscapeOverlayLayout
         float scaleX = Math.Max(scale.X, 0.01f);
         float scaleY = Math.Max(scale.Y, 0.01f);
         Vector2 baseSize = state.BaseSize;
-        float height = Math.Max(baseSize.Y, LandscapeLayoutMath.MinTarget / scaleY);
+        float visualTargetHeight = LandscapeRewardLayout.ButtonHeight(safe);
+        float height = Math.Max(baseSize.Y, visualTargetHeight / scaleY);
         float width = Math.Min(ChoiceMaxWidth / scaleX, baseSize.X * height / baseSize.Y);
         float room;
         if (parent is HBoxContainer box)
@@ -403,7 +406,7 @@ internal sealed class LandscapeOverlayLayout
             peek.OffsetBottom = -bottomInset;
             peek.OffsetTop = -bottomInset - size;
         }
-        LandscapeSafeArea.EnsureHitPad(peek, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+        LandscapeSafeArea.EnsureHitPad(peek, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
     }
 
     private void FitPotionPopup(Control popup, LandscapeSafeBounds safe)
@@ -413,7 +416,7 @@ internal sealed class LandscapeOverlayLayout
         Control? parent = popup.GetParent() as Control;
         Vector2 parentScale = parent?.GetGlobalTransformWithCanvas().Scale.Abs() ?? Vector2.One;
         float buttonHeight = popup.GetNodeOrNull<Control>("%UseButton") is { Size.Y: > 1f } use ? use.Size.Y : 86f;
-        float grow = LandscapeLayoutMath.ComputePotionPopupScale(buttonHeight, parentScale.Y);
+        float grow = LandscapeLayoutMath.ComputePotionPopupScale(buttonHeight, parentScale.Y, safe.TouchTarget, safe.PhoneScaleFactor);
         _fittedPopups[id] = (popup.Position, popup.Scale);
 
         popup.Scale = new Vector2(grow, grow);
@@ -436,6 +439,9 @@ internal sealed class LandscapeOverlayLayout
 
         if (MathF.Abs(dx) > 0.5f || MathF.Abs(dy) > 0.5f)
             popup.Position += new Vector2(dx / Math.Max(parentScale.X, 0.01f), dy / Math.Max(parentScale.Y, 0.01f));
+        foreach (string btnName in new[] { "%UseButton", "%DiscardButton" })
+            if (popup.GetNodeOrNull<Control>(btnName) is { } btn && btn.IsVisibleInTree())
+                LandscapeSafeArea.EnsureHitPad(btn, 0f, safe.TouchTarget, _hitTargets, _hitHolders, bottomLimit: safe.Bottom);
         PlacePopupTips(popup);
     }
 
@@ -487,6 +493,20 @@ internal sealed class LandscapeOverlayLayout
     private void LayoutVerticalPopup(Control popup, LandscapeSafeBounds safe)
     {
         if (!popup.IsVisibleInTree()) return;
+        if (safe.IsDesktopSized)
+        {
+            if (popup.GetType().FullName != PortraitOverlayLayout.VerticalPopupTypeName) return;
+            if (popup.GetNodeOrNull<Control>("%YesButton") is { } yes)
+                LandscapeSafeArea.PadPopupButton(yes, safe.TouchTarget, _hitTargets, _hitHolders);
+            if (popup.GetNodeOrNull<Control>("%NoButton") is { } no)
+                LandscapeSafeArea.PadPopupButton(no, safe.TouchTarget, _hitTargets, _hitHolders);
+            return;
+        }
+        if (popup.GetType().FullName != PortraitOverlayLayout.VerticalPopupTypeName)
+        {
+            PortraitOverlayLayout.LayoutModeRules(popup, c => Capture(c), safe);
+            return;
+        }
         PortraitControlSnapshot snap = Capture(popup);
         float width = snap.InitialOffsetRight - snap.InitialOffsetLeft;
         float height = snap.InitialOffsetBottom - snap.InitialOffsetTop;
@@ -520,7 +540,7 @@ internal sealed class LandscapeOverlayLayout
             Node n = stack.Pop();
             if (PhoneHitArea.IsPadNode(n)) continue;
             if (n is Control c && c != popup && PortraitAudit.IsTouchTarget(c))
-                LandscapeSafeArea.EnsureHitPad(c, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+                LandscapeSafeArea.EnsureHitPad(c, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders);
             foreach (Node child in n.GetChildren()) stack.Push(child);
         }
     }
@@ -530,8 +550,8 @@ internal sealed class LandscapeOverlayLayout
         if (!tickbox.IsVisibleInTree()) return;
         PortraitControlSnapshot snap = Capture(tickbox);
         float parentScale = tickbox.GetParent() is Control parent ? Math.Max(parent.GetGlobalTransformWithCanvas().Scale.Abs().Y, 0.01f) : 1f;
-        float height = MathF.Round(LandscapeLayoutMath.MinTarget / parentScale);
-        if (height > snap.InitialOffsetBottom - snap.InitialOffsetTop)
+        float height = MathF.Round(safe.TouchTarget / parentScale);
+        if (!safe.IsDesktopSized && height > snap.InitialOffsetBottom - snap.InitialOffsetTop)
         {
             var minimum = new Vector2(snap.InitialCustomMinimumSize.X, height);
             if (tickbox.CustomMinimumSize != minimum) tickbox.CustomMinimumSize = minimum;
@@ -543,8 +563,8 @@ internal sealed class LandscapeOverlayLayout
             }
         }
 
-        if ((tickbox.GetNodeOrNull<Control>("Label") ?? tickbox.GetNodeOrNull<Control>("%Label")) is { } label)
-            LandscapeSafeArea.SetFontSize(label, 32, _labelFonts);
+        if (!safe.IsDesktopSized && (tickbox.GetNodeOrNull<Control>("Label") ?? tickbox.GetNodeOrNull<Control>("%Label")) is { } label)
+            LandscapeSafeArea.SetFontSize(label, (int)safe.ReadableFontUnits, _labelFonts);
 
         Rect2 rect = tickbox.GetGlobalRect();
         if (rect.HasArea())
@@ -558,7 +578,7 @@ internal sealed class LandscapeOverlayLayout
                 tickbox.GlobalPosition += new Vector2(dx, dy);
         }
 
-        LandscapeSafeArea.EnsureHitPad(tickbox, LandscapeLayoutMath.MinTarget, LandscapeLayoutMath.MinTarget, _hitTargets, _hitHolders);
+        LandscapeSafeArea.EnsureHitPad(tickbox, safe.TouchTarget, safe.TouchTarget, _hitTargets, _hitHolders, bottomLimit: safe.Bottom);
     }
 
     private PortraitControlSnapshot Capture(Control control)
