@@ -616,19 +616,30 @@ public partial class Launcher : Control
     {
         _view.ShowProgress(ModSignIn.SigningIn, -1, canGoBack: true);
         connection.SuspendIdleTimeout();
-        try
+        const int maxAttempts = 2;
+        for (int tryNumber = 1; tryNumber <= maxAttempts; tryNumber++)
         {
-            await _login.SignInForGameAsync(connection, attempt);
+            try
+            {
+                await _login.SignInForGameAsync(connection, attempt);
+                GD.Print("Steam multiplayer on for this launch with code mods: signed in before the game, connection kept open, the sign-in token not read again.");
+                return true;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                bool userDeclined = error is SteamTokenUnavailableException;
+                if (userDeclined || tryNumber == maxAttempts)
+                {
+                    GD.PushWarning("Steam multiplayer sign-in failed: " + error.GetType().Name + ": " + error.Message);
+                    _view.SetNotice(Notice.Failure(ModSignIn.NotSignedIn, SignInFailure.Describe(error, LauncherTheme.DeviceNoun()) + ModSignIn.PlayWithout));
+                    ShowEntry();
+                    return false;
+                }
+                GD.PushWarning($"Steam multiplayer sign-in attempt {tryNumber} failed ({error.GetType().Name}: {error.Message}); retrying once.");
+                _view.ShowProgress("Retrying Steam sign-in...", -1, canGoBack: true);
+            }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            GD.PushWarning("Steam multiplayer sign-in failed: " + error.GetType().Name + ": " + error.Message);
-            _view.SetNotice(Notice.Failure(ModSignIn.NotSignedIn, SignInFailure.Describe(error, LauncherTheme.DeviceNoun()) + ModSignIn.PlayWithout));
-            ShowEntry();
-            return false;
-        }
-        GD.Print("Steam multiplayer on for this launch with code mods: signed in before the game, connection kept open, the sign-in token not read again.");
-        return true;
+        return false;
     }
 
     /// <summary>Starts the game. <c>STS2_START_FAILURE</c> stands in for a failure at this point, to test the words shown with nobody there.</summary>
