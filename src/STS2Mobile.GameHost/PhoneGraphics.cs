@@ -60,7 +60,7 @@ public sealed partial class PhoneGraphics : Node
         try
         {
             _path = ProjectSettings.GlobalizePath(SettingsPath);
-            _settings = PhoneGraphicsSettings.Load(_path).NormalizeForGameLaunch();
+            _settings = PhoneGraphicsSettings.Load(_path, DevicePower.IsPad()).NormalizeForGameLaunch();
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
             PhoneHaptics.Enabled = _settings.HapticsEnabled;
             _appliedFactor = DevicePower.RenderScale();
@@ -129,7 +129,8 @@ public sealed partial class PhoneGraphics : Node
                     SaveManager.Instance.SettingsSave.Msaa = 0;
                     SaveManager.Instance.SaveSettings();
                 },
-                error => GD.PushError("Phone graphics not saved: " + error.Message));
+                error => GD.PushError("Phone graphics not saved: " + error.Message),
+                isPad: DevicePower.IsPad());
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
             PhoneHaptics.Enabled = _settings.HapticsEnabled;
             if (_settings != previous) GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));

@@ -30,6 +30,14 @@ public sealed record PhoneGraphicsSettings(
     /// </summary>
     public static readonly PhoneGraphicsSettings Default = new(RenderResolution.Low, true, true, false, false, false, ScreenFit.FullScreen, true);
 
+    /// <summary>
+    /// iPad defaults: native 100% resolution (2x iPad displays round 67% and 83% down to 1x), full frame rate,
+    /// thermal cooldown enabled, and haptics off.
+    /// </summary>
+    public static readonly PhoneGraphicsSettings DefaultPad = new(RenderResolution.Full, false, true, false, false, false, ScreenFit.FullScreen, false);
+
+    public static PhoneGraphicsSettings DefaultFor(bool isPad) => isPad ? DefaultPad : Default;
+
     /// <summary>True only when Portrait Mode is on and the player chose to enter portrait at game launch.</summary>
     public bool StartInPortrait => PortraitMode && PortraitDefault;
 
@@ -55,10 +63,11 @@ public sealed record PhoneGraphicsSettings(
     public static PhoneGraphicsSettings PrepareForGameStart(
         string path,
         Action clearMsaa,
-        Action<Exception>? onSaveError = null)
+        Action<Exception>? onSaveError = null,
+        bool isPad = false)
     {
         bool existed = File.Exists(path);
-        PhoneGraphicsSettings onDisk = Load(path);
+        PhoneGraphicsSettings onDisk = Load(path, isPad);
         PhoneGraphicsSettings effective = onDisk.NormalizeForGameLaunch();
         if (!effective.MsaaCleared)
         {
@@ -108,16 +117,17 @@ public sealed record PhoneGraphicsSettings(
         _ => 1,
     };
 
-    /// <summary>Reads the file; a missing or unreadable file gives the defaults.</summary>
-    public static PhoneGraphicsSettings Load(string path)
+    /// <summary>Reads the file; a missing or unreadable file gives the device defaults.</summary>
+    public static PhoneGraphicsSettings Load(string path, bool isPad = false)
     {
+        PhoneGraphicsSettings fallback = DefaultFor(isPad);
         try
         {
-            if (!File.Exists(path) || JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root) return Default;
+            if (!File.Exists(path) || JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root) return fallback;
             bool portraitMode = Flag(root, "portraitMode");
             ScreenFit screenFit = Enum.TryParse(Text(root, "screenFit"), ignoreCase: true, out ScreenFit parsedFit) && Enum.IsDefined(parsedFit)
                 ? parsedFit
-                : Default.ScreenFit;
+                : fallback.ScreenFit;
             return new PhoneGraphicsSettings(
                 Enum.TryParse(Text(root, "resolution"), ignoreCase: true, out RenderResolution resolution) && Enum.IsDefined(resolution) ? resolution : RenderResolution.Full,
                 Flag(root, "lowerIdleFrameRate"),
@@ -126,11 +136,11 @@ public sealed record PhoneGraphicsSettings(
                 portraitMode,
                 portraitMode && Flag(root, "portraitDefault"),
                 screenFit,
-                Flag(root, "hapticsEnabled", defaultValue: true));
+                Flag(root, "hapticsEnabled", defaultValue: !isPad));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
-            return Default;
+            return fallback;
         }
     }
 
