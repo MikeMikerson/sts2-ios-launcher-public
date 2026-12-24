@@ -80,14 +80,7 @@ internal static partial class PortraitProof
         await WaitFramesAsync(tree, 20);
 
         // A combat pile grid that takes one card: the game would close on the first tap; here it waits for its confirm button.
-        Type prefsType = GameType("MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs", "CardSelectorPrefs");
-        object prefs = Activator.CreateInstance(prefsType, StaticProp(prefsType, "DiscardSelectionPrompt"), 1)!;
-        Type pileTypeEnum = GameType("MegaCrit.Sts2.Core.Entities.Cards.PileType");
-        Type pileExt = GameType("MegaCrit.Sts2.Core.Entities.Cards.PileTypeExtensions", "PileTypeExtensions");
-        object pile = CallWith(null, pileExt, "GetPile", [Enum.Parse(pileTypeEnum, "Draw"), player])!;
-        var grid = (Control)CallWith(null, GameType(cs + "NCombatPileCardSelectScreen"), "Create", [pile, prefs, null])!;
-        Call(overlays, "Push", grid);
-        Task gridTask = (Task)Call(grid, "CardsSelected")!;
+        (Control grid, Task gridTask) = OpenDrawPileGrid(player);
         await WaitFramesAsync(tree, 60);
         List<Control> gridCards = GridHolders(grid);
         await TouchStepAsync(tree, "choice-grid-open", $"{DescribeGrid(grid, gridTask)} {DescribePeek(grid, gridCards)}", results);
@@ -237,6 +230,19 @@ internal static partial class PortraitProof
         }
 
         GD.Print("Touch choices results: " + string.Join("; ", results));
+    }
+
+    /// <summary>The fight's draw pile as a grid that takes one card, and the task that ends with the card taken.</summary>
+    private static (Control Grid, Task Chosen) OpenDrawPileGrid(object player)
+    {
+        Type prefsType = GameType("MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs", "CardSelectorPrefs");
+        object prefs = Activator.CreateInstance(prefsType, StaticProp(prefsType, "DiscardSelectionPrompt"), 1)!;
+        Type pileTypeEnum = GameType("MegaCrit.Sts2.Core.Entities.Cards.PileType");
+        Type pileExt = GameType("MegaCrit.Sts2.Core.Entities.Cards.PileTypeExtensions", "PileTypeExtensions");
+        object pile = CallWith(null, pileExt, "GetPile", [Enum.Parse(pileTypeEnum, "Draw"), player])!;
+        var grid = (Control)CallWith(null, GameType(ScreensNs + "CardSelection.NCombatPileCardSelectScreen"), "Create", [pile, prefs, null])!;
+        Call(StaticProp(GameType(ScreensNs + "Overlays.NOverlayStack"), "Instance")!, "Push", grid);
+        return (grid, (Task)Call(grid, "CardsSelected")!);
     }
 
     private static List<Control> RowItems(Control screen, string row) =>

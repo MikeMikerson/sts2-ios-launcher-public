@@ -155,6 +155,9 @@ internal static partial class PortraitProof
                 case "touch-choices-landscape":
                     await RunTouchChoicesAsync(tree, game, landscape: true);
                     break;
+                case "corner-taps-landscape":
+                    await RunCornerTapsAsync(tree, game);
+                    break;
                 case "selection-grid":
                 case "selection-grid-portrait":
                     await RunSelectionGridAsync(tree, game, mode == "selection-grid-portrait");

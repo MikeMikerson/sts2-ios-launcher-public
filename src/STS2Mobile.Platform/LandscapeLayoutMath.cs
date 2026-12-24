@@ -344,6 +344,13 @@ public static class LandscapeLayoutMath
         return new HitPadGrowth(growLeft, growTop, growRight, growBottom);
     }
 
+    /// <summary>
+    /// Whether a control needs a touch area beyond its own box. One already shown stays even with nothing left to add: the
+    /// game's buttons grow under a finger, and taking the area away at that moment would lose the release.
+    /// </summary>
+    public static bool NeedsHitPad(HitPadGrowth growth, bool shown) =>
+        shown || growth.Left > 0.25f || growth.Top > 0.25f || growth.Right > 0.25f || growth.Bottom > 0.25f;
+
     public static bool TryMapRectToDescendantSpace(
         LocalRect targetRect,
         ReadOnlySpan<ControlTransformStep> steps,

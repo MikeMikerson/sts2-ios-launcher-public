@@ -14,13 +14,16 @@ internal static class LandscapeSafeArea
     public static readonly string[] RichFontSizeNames =
         ["normal_font_size", "bold_font_size", "bold_italics_font_size", "italics_font_size", "mono_font_size"];
 
+    /// <summary>The short edge, in points, of the phone a proof run lays controls out for in place of this one's.</summary>
+    internal static float? ProofShortEdgePoints { get; set; }
+
     public static LandscapeSafeBounds Measure(Window root)
     {
         Rect2 canvas = root.GetVisibleRect();
         Rect2 display = DisplayServer.GetDisplaySafeArea();
         Rect2 safe = canvas.Intersection(root.GetFinalTransform().AffineInverse() * display);
         if (!safe.HasArea()) safe = canvas;
-        float points = (float)SafeAreaCanvas.ShortEdgePoints();
+        float points = ProofShortEdgePoints ?? (float)SafeAreaCanvas.ShortEdgePoints();
         // A narrow landscape window letterboxes above and below the game's 4:3 canvas.
         if (root.Size.X > root.Size.Y && root.Size.Y > 0 && canvas.Size.X > canvas.Size.Y)
         {
@@ -53,7 +56,7 @@ internal static class LandscapeSafeArea
 
     public static void PadPopupButton(Control button, float minimum, HashSet<ulong> targets, HashSet<ulong> holders)
     {
-        // A button grows on hover. Removing its pad during that animation would lose the release.
+        // A button grows on hover, and its pad grows with it.
         Vector2 size = button.Scale.Abs() * minimum;
         EnsureHitPad(button, size.X, size.Y, targets, holders);
     }
@@ -121,7 +124,7 @@ internal static class LandscapeSafeArea
             spec.ClampTopToZero,
             spec.TopLimit,
             spec.BottomLimit);
-        if (growth.Left <= 0.25f && growth.Top <= 0.25f && growth.Right <= 0.25f && growth.Bottom <= 0.25f)
+        if (!LandscapeLayoutMath.NeedsHitPad(growth, PhoneHitArea.Of(target) != null))
         {
             PhoneHitArea.Remove(target);
             return;
