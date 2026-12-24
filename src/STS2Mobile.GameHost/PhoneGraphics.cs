@@ -62,7 +62,7 @@ public sealed partial class PhoneGraphics : Node
             _path = ProjectSettings.GlobalizePath(SettingsPath);
             _settings = PhoneGraphicsSettings.Load(_path).NormalizeForGameLaunch();
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
-            PhoneHaptics.Enabled = _settings.HapticsEnabled;
+            PhoneHaptics.Enabled = DeviceHaptics.Supported && _settings.HapticsEnabled;
             _appliedFactor = DevicePower.RenderScale();
             GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));
             GetTree().Root.WindowInput += OnWindowInput;
@@ -131,7 +131,7 @@ public sealed partial class PhoneGraphics : Node
                 },
                 error => GD.PushError("Phone graphics not saved: " + error.Message));
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
-            PhoneHaptics.Enabled = _settings.HapticsEnabled;
+            PhoneHaptics.Enabled = DeviceHaptics.Supported && _settings.HapticsEnabled;
             if (_settings != previous) GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));
             _gameRunning = true;
             _portraitLayout.Attach(GetTree(), _settings.StartInPortrait);
@@ -267,15 +267,18 @@ public sealed partial class PhoneGraphics : Node
                 },
                 out _, out _screenFitRow, out _screenFitDivider,
                 subtitle: "Landscape only. Safe Area clears the notch; Full Screen fills the display.");
-            index = AddRow(content, template, divider, index, "In-Game Haptics", () => OffOn,
-                () => _settings.HapticsEnabled ? 1 : 0,
-                choice =>
-                {
-                    Store(_settings with { HapticsEnabled = choice == 1 });
-                    PhoneHaptics.Selection();
-                },
-                out _, out _, out _,
-                subtitle: "Taptic feedback for cards, choices, purchases, and the map.");
+            if (DeviceHaptics.Supported)
+            {
+                index = AddRow(content, template, divider, index, "In-Game Haptics", () => OffOn,
+                    () => _settings.HapticsEnabled ? 1 : 0,
+                    choice =>
+                    {
+                        Store(_settings with { HapticsEnabled = choice == 1 });
+                        PhoneHaptics.Selection();
+                    },
+                    out _, out _, out _,
+                    subtitle: "Taptic feedback for cards, choices, purchases, and the map.");
+            }
             index = AddRow(content, template, divider, index, "Battery Saver",
                 () => _settings.Preset == BatteryPreset.Custom ? PresetChoicesWithCustom : PresetChoices,
                 () => (int)_settings.Preset, choice => Store(_settings.WithPreset((BatteryPreset)choice)), out _, out _, out _);
@@ -394,7 +397,7 @@ public sealed partial class PhoneGraphics : Node
     {
         if (settings == _settings) return;
         _settings = settings;
-        PhoneHaptics.Enabled = _settings.HapticsEnabled;
+        PhoneHaptics.Enabled = DeviceHaptics.Supported && _settings.HapticsEnabled;
         try
         {
             _settings.Save(_path);
