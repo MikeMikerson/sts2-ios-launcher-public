@@ -12,6 +12,7 @@ public static unsafe class DevicePower
     public const int Nominal = 0, Fair = 1, Serious = 2, Critical = 3;
     public const int UnknownBatteryPercent = -1;
 
+    private static readonly delegate* unmanaged<int> PadFunction = (delegate* unmanaged<int>)NativeExports.Find("sts2_device_is_pad");
     private static readonly delegate* unmanaged<int> ThermalFunction = (delegate* unmanaged<int>)NativeExports.Find("sts2_power_thermal_state");
     private static readonly delegate* unmanaged<float> ScaleFunction = (delegate* unmanaged<float>)NativeExports.Find("sts2_power_render_scale");
     private static readonly delegate* unmanaged<float> BatteryLevelFunction = (delegate* unmanaged<float>)NativeExports.Find("sts2_power_battery_level");
@@ -46,6 +47,9 @@ public static unsafe class DevicePower
 
     /// <summary>0 nominal, 1 fair, 2 serious, 3 critical, or -1 when unknown.</summary>
     public static int ThermalState() => ThermalFunction != null ? ThermalFunction() : UnknownThermalState;
+
+    /// <summary>True on iPad (UIUserInterfaceIdiomPad); false on iPhone and off iOS.</summary>
+    public static bool IsPad() => PadFunction != null && PadFunction() != 0;
 
     /// <summary>The fraction of the screen's resolution the app was started with, 1 when not reduced or unknown.</summary>
     public static double RenderScale() => ScaleFunction != null ? ScaleFunction() : 1;

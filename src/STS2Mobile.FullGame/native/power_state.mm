@@ -45,6 +45,10 @@ static CGFloat STS2ScreenScale(id self, SEL _cmd) {
 	return MAX(1.0, floor(scale * gRenderScale + 0.01));
 }
 
+extern "C" __attribute__((visibility("default"))) int sts2_device_is_pad(void) {
+	return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 1 : 0;
+}
+
 extern "C" __attribute__((visibility("default"))) int sts2_power_thermal_state(void) {
 	return (int)[NSProcessInfo processInfo].thermalState;
 }
@@ -90,7 +94,7 @@ extern "C" __attribute__((visibility("default"))) int sts2_power_task_usage(doub
 // Holding the functions here keeps the linker from removing them: nothing in the app calls them
 // directly, the managed host finds them by name.
 __attribute__((used)) static void *volatile gPowerExports[] = {
-	(void *)&sts2_power_thermal_state, (void *)&sts2_power_render_scale,
+	(void *)&sts2_device_is_pad, (void *)&sts2_power_thermal_state, (void *)&sts2_power_render_scale,
 	(void *)&sts2_power_battery_level, (void *)&sts2_power_battery_state,
 	(void *)&sts2_power_task_usage
 };
