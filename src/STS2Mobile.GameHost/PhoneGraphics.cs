@@ -11,7 +11,7 @@ namespace STS2Mobile.GameHost;
 
 /// <summary>
 /// The phone's settings in the game's own Graphics tab, in place of the desktop-only window rows: orientation, Screen Fit,
-/// haptics, and the battery and heat choices (kept in <see cref="PhoneGraphicsSettings"/>), with the frame cap they ask for.
+/// haptics, sound in silent mode, and the battery and heat choices (kept in <see cref="PhoneGraphicsSettings"/>), with the frame cap they ask for.
 /// The render resolution is applied by native code at launch (<c>native/power_state.mm</c>). It also holds the orientation
 /// layout and the touch helpers that run each frame. A failure here leaves the game as it was.
 /// </summary>
@@ -63,6 +63,7 @@ public sealed partial class PhoneGraphics : Node
             _settings = PhoneGraphicsSettings.Load(_path).NormalizeForGameLaunch();
             SafeAreaCanvas.SetScreenFit(_settings.ScreenFit);
             PhoneHaptics.Enabled = _settings.HapticsEnabled;
+            DeviceAudio.SetSoundInSilentMode(_settings.SoundInSilentMode);
             _appliedFactor = DevicePower.RenderScale();
             GD.Print("Phone graphics: ", _settings.Describe(_appliedFactor));
             GetTree().Root.WindowInput += OnWindowInput;
@@ -276,6 +277,11 @@ public sealed partial class PhoneGraphics : Node
                 },
                 out _, out _, out _,
                 subtitle: "Taptic feedback for cards, choices, purchases, and the map.");
+            index = AddRow(content, template, divider, index, "Sound in Silent Mode", () => OffOn,
+                () => _settings.SoundInSilentMode ? 1 : 0,
+                choice => Store(_settings with { SoundInSilentMode = choice == 1 }),
+                out _, out _, out _,
+                subtitle: "Plays the game's sound even when silent mode is on.");
             index = AddRow(content, template, divider, index, "Battery Saver",
                 () => _settings.Preset == BatteryPreset.Custom ? PresetChoicesWithCustom : PresetChoices,
                 () => (int)_settings.Preset, choice => Store(_settings.WithPreset((BatteryPreset)choice)), out _, out _, out _);
@@ -395,6 +401,7 @@ public sealed partial class PhoneGraphics : Node
         if (settings == _settings) return;
         _settings = settings;
         PhoneHaptics.Enabled = _settings.HapticsEnabled;
+        DeviceAudio.SetSoundInSilentMode(_settings.SoundInSilentMode);
         try
         {
             _settings.Save(_path);

@@ -18,14 +18,15 @@ public sealed record PhoneGraphicsSettings(
     bool PortraitMode = false,
     bool PortraitDefault = false,
     ScreenFit ScreenFit = ScreenFit.FullScreen,
-    bool HapticsEnabled = true)
+    bool HapticsEnabled = true,
+    bool SoundInSilentMode = false)
 {
     public const string FileName = "phone-graphics.json";
     private const int Format = 1;
 
     /// <summary>
     /// A new install's choices, the Maximum preset in landscape with Full Screen screen fit: Low resolution, 30 fps when idle,
-    /// cooling down when hot, Portrait Mode off, and in-game haptics on. The first launch still draws at full resolution, since the
+    /// cooling down when hot, Portrait Mode off, in-game haptics on, and no sound in silent mode. The first launch still draws at full resolution, since the
     /// file is written once the game has started and the native code reads it before the next launch's engine starts.
     /// </summary>
     public static readonly PhoneGraphicsSettings Default = new(RenderResolution.Low, true, true, false, false, false, ScreenFit.FullScreen, true);
@@ -126,7 +127,8 @@ public sealed record PhoneGraphicsSettings(
                 portraitMode,
                 portraitMode && Flag(root, "portraitDefault"),
                 screenFit,
-                Flag(root, "hapticsEnabled", defaultValue: true));
+                Flag(root, "hapticsEnabled", defaultValue: true),
+                Flag(root, "soundInSilentMode"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
@@ -153,6 +155,7 @@ public sealed record PhoneGraphicsSettings(
             writer.WriteBoolean("portraitDefault", PortraitMode && PortraitDefault);
             writer.WriteString("screenFit", ScreenFit == ScreenFit.FullScreen ? "fullscreen" : "safearea");
             writer.WriteBoolean("hapticsEnabled", HapticsEnabled);
+            writer.WriteBoolean("soundInSilentMode", SoundInSilentMode);
             writer.WriteEndObject();
         }
         File.Move(partial, path, overwrite: true);
@@ -160,7 +163,7 @@ public sealed record PhoneGraphicsSettings(
 
     /// <summary>A one-line summary for the log.</summary>
     public string Describe(double appliedFactor) => string.Create(CultureInfo.InvariantCulture,
-        $"{Preset.ToString().ToLowerInvariant()} resolution={Resolution.ToString().ToLowerInvariant()} applied={appliedFactor:0.###} idle30={LowerIdleFrameRate} cool={CoolDownWhenHot} portrait={PortraitMode} portraitDefault={PortraitMode && PortraitDefault} screenFit={ScreenFit.ToString().ToLowerInvariant()} haptics={HapticsEnabled}");
+        $"{Preset.ToString().ToLowerInvariant()} resolution={Resolution.ToString().ToLowerInvariant()} applied={appliedFactor:0.###} idle30={LowerIdleFrameRate} cool={CoolDownWhenHot} portrait={PortraitMode} portraitDefault={PortraitMode && PortraitDefault} screenFit={ScreenFit.ToString().ToLowerInvariant()} haptics={HapticsEnabled} soundInSilentMode={SoundInSilentMode}");
 
     private bool Matches(PhoneGraphicsSettings other) =>
         Resolution == other.Resolution && LowerIdleFrameRate == other.LowerIdleFrameRate && CoolDownWhenHot == other.CoolDownWhenHot;
