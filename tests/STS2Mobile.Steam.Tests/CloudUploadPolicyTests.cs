@@ -19,8 +19,13 @@ public sealed class CloudUploadPolicyTests : IDisposable
     public static TheoryData<string> StorageHosts =>
     [
         CloudFile,
+        "https://cdn.steamusercontent.com/ugc/12345/a?sig=secret",
         "https://steamcloud-tokyo.storage.googleapis.com/2868840/a?sig=secret",
         "https://steamcloudquincy.blob.core.windows.net/a?sig=secret",
+        "https://steamugcquincy.blob.core.windows.net/a?sig=secret",
+        "https://steamcloud-sgp.oss-accelerate.aliyuncs.com/2868840/a?OSSAccessKeyId=key&Signature=secret",
+        "https://steamcloud-man.oss-ap-southeast-6.aliyuncs.com/2868840/a?OSSAccessKeyId=key&Signature=secret",
+        "https://steamcn-sh.oss-cn-shanghai.aliyuncs.com/2868840/a?OSSAccessKeyId=key&Signature=secret",
     ];
 
     [Theory]
@@ -65,6 +70,11 @@ public sealed class CloudUploadPolicyTests : IDisposable
     [InlineData("https://storage.googleapis.com/steamcloud-tokyo/a")]
     [InlineData("http://steamcloud-us-west3.s3.dualstack.us-west-2.amazonaws.com/a")]
     [InlineData("https://steamcloud-us-west3.s3.dualstack.us-west-2.amazonaws.com:8443/a")]
+    [InlineData("https://attacker.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://oss-accelerate.aliyuncs.com/steamcloud-sgp/a")]
+    [InlineData("http://steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("https://steamusercontent.com.attacker.test/a")]
+    [InlineData("https://attacker.akamaihd.net/a")]
     [InlineData("https://attacker.test/a")]
     public async Task RefusesOtherHosts(string address)
     {
