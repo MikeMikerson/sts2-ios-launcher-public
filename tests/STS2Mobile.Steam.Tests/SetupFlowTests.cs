@@ -11,6 +11,19 @@ public sealed class SetupFlowTests
 {
     private static readonly BranchBuild Normal = new(GameInstaller.NormalBranch, 23811903, 1);
 
+    [Theory]
+    [InlineData(108_000_000, "0.1")]
+    [InlineData(120_000_000, "0.1")]
+    [InlineData(1_188_000_000, "1.2")]
+    [InlineData(1_200_000_000, "1.2")]
+    public void DownloadSizesStayWithTheirUnitsAndLeaveThePercentageToTheMeter(long done, string amount)
+    {
+        string status = GameInstallMessages.Progress(done, 1_200_000_000);
+        Assert.Contains($"{amount}\u00a0GB of 1.2\u00a0GB", status);
+        Assert.DoesNotContain('%', status);
+        Assert.Contains("resumes", status);
+    }
+
     [Fact]
     public void StepsBeforeTheCurrentOneAreDoneAndTheRestWait()
     {
@@ -44,7 +57,7 @@ public sealed class SetupFlowTests
         Assert.Contains("deletes the game", replacing);
         Assert.Contains("Beta version (v0.111.0, tested, 1.2 GB)", replacing);
         Assert.Contains("needs 5.0 GB free", replacing);
-        Assert.Contains(GameInstallMessages.Kept, replacing);
+        Assert.Contains(GameInstallMessages.KeptOn("iPhone"), replacing);
         Assert.DoesNotContain("not been tested", replacing);
 
         Assert.DoesNotContain("deletes", GameInstallMessages.Confirm(BetaTested, 1, replacesGame: false));
@@ -55,7 +68,7 @@ public sealed class SetupFlowTests
     {
         string question = GameInstallMessages.Confirm(StableUntested, 1_100_000_000, replacesGame: false);
         Assert.Contains("Stable version (build 23811903, untested, 1.1 GB)", question);
-        Assert.Contains(GameInstallMessages.Untested, question);
+        Assert.Contains(GameInstallMessages.UntestedOn("iPhone"), question);
     }
 
     [Fact]
@@ -121,7 +134,7 @@ public sealed class SetupFlowTests
         string question = GameInstallMessages.Confirm(check, 1, replacesGame: false);
 
         Assert.Contains(GameInstallMessages.UntestedChecked, question);
-        Assert.DoesNotContain(GameInstallMessages.Untested, question);
+        Assert.DoesNotContain(GameInstallMessages.UntestedOn("iPhone"), question);
     }
 
     [Fact]
@@ -170,7 +183,7 @@ public sealed class SetupFlowTests
     {
         Assert.Contains("frees 2.0 GB", GameInstallMessages.ConfirmDelete(2_000_000_000));
         Assert.DoesNotContain("frees", GameInstallMessages.ConfirmDelete(null));
-        Assert.Contains(GameInstallMessages.Kept, GameInstallMessages.ConfirmDelete(null));
+        Assert.Contains(GameInstallMessages.KeptOn("iPhone"), GameInstallMessages.ConfirmDelete(null));
     }
 
     [Fact]

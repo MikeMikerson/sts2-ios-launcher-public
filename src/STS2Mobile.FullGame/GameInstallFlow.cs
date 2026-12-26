@@ -26,7 +26,6 @@ public sealed class GameInstallFlow
     private readonly SteamLoginSession _login;
     private readonly GameInstaller _installer;
     private readonly string _gameFolder;
-    private TaskCompletionSource<bool>? _choice;
 
     public GameInstallFlow(LauncherView view, SteamLoginSession login, GameInstaller installer, string gameFolder)
     {
@@ -34,7 +33,6 @@ public sealed class GameInstallFlow
         _login = login;
         _installer = installer;
         _gameFolder = gameFolder;
-        _view.ChoiceMade += answer => _choice?.TrySetResult(answer);
     }
 
     /// <summary>Steam's current build of each branch. It downloads nothing and changes nothing.</summary>
@@ -64,7 +62,7 @@ public sealed class GameInstallFlow
             // Only a real choice is asked. With one version to offer, the question is whether to download it.
             if (!normalUsable) return await ConfirmAndDownloadAsync(beta, installed, normal, "Stable", attempt);
             if (!betaUsable) return await ConfirmAndDownloadAsync(normal, installed, beta, "Beta", attempt);
-            bool chooseNormal = await AskAsync(GameInstallMessages.ChooseVersion, "Normal version", "Beta version", attempt);
+            bool chooseNormal = await AskAsync(GameInstallMessages.ChooseVersion, GameInstallMessages.StableLabel, GameInstallMessages.BetaLabel, attempt);
             return await ConfirmAndDownloadAsync(chooseNormal ? normal : beta, installed, null, null, attempt);
         }
         catch (Exception error) when (error is not OperationCanceledException || !attempt.IsCancellationRequested)
@@ -207,7 +205,7 @@ public sealed class GameInstallFlow
         {
             int percent = (int)(done * 100 / Math.Max(total, 1));
             if (Interlocked.Exchange(ref reported, percent) == percent) return;
-            Callable.From(() => { if (!attempt.IsCancellationRequested) _view.ShowProgress(GameInstallMessages.Progress(percent, wire * percent / 100, wire), percent / 100.0, canGoBack: true); }).CallDeferred();
+            Callable.From(() => { if (!attempt.IsCancellationRequested) _view.ShowProgress(GameInstallMessages.Progress(wire * percent / 100, wire), percent / 100.0, canGoBack: true); }).CallDeferred();
             if (percent % 10 == 0)
                 GD.Print($"Download: {percent}% after {clock.ElapsedMilliseconds} ms, at {DateTime.Now:HH:mm:ss}. Footprint {MemoryFootprint.Read().Current / Megabyte} MB, thermal state {DevicePower.ThermalState()}.");
         }, attempt);
@@ -219,13 +217,8 @@ public sealed class GameInstallFlow
         return null;
     }
 
-    private async Task<bool> AskAsync(string question, string first, string? second, CancellationToken attempt, string? heading = null)
-    {
-        _choice = new TaskCompletionSource<bool>();
-        _view.ShowChoice(question, first, second, canGoBack: second != null || first != "Back", heading);
-        try { return await _choice.Task.WaitAsync(attempt); }
-        finally { _choice = null; }
-    }
+    private Task<bool> AskAsync(string question, string first, string? second, CancellationToken attempt, string? heading = null) =>
+        _view.AskAsync(question, first, second, canGoBack: second != null || first != "Back", heading, attempt);
 
     private static string Failure(Exception error)
     {

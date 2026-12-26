@@ -20,13 +20,11 @@ public sealed class CloudSaveImportFlow
 {
     private readonly LauncherView _view;
     private readonly SteamLoginSession _login;
-    private TaskCompletionSource<bool>? _choice;
 
     public CloudSaveImportFlow(LauncherView view, SteamLoginSession login)
     {
         _view = view;
         _login = login;
-        _view.ChoiceMade += answer => _choice?.TrySetResult(answer);
     }
 
     public async Task OfferAsync(CancellationToken attempt)
@@ -51,6 +49,7 @@ public sealed class CloudSaveImportFlow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 GD.PushError("Could not tell whether this device has saves, so Steam Cloud's are not offered: " + error.Message);
+                _view.SetNotice(Notice.Failure("Couldn't check local saves", "Starting with local saves. To check again, open Cloud saves in the launcher."));
                 return;
             }
             if (hasSaves) GD.Print("Steam Cloud saves not offered: this device has saves. Get and Send are on the Cloud saves screen.");
@@ -63,7 +62,7 @@ public sealed class CloudSaveImportFlow
         }
         string found = $"Steam Cloud saves are ready on this {device}: {pending.Profiles} profiles, {pending.FinishedRuns} finished runs"
             + (pending.LastChangedUtc is { } changed ? $", last played {changed:yyyy-MM-dd}." : ".")
-            + $"\nUsing them replaces the saves on this {device}. Previous saves are kept in a backup.";
+            + "\n" + GetEffect(device);
         if (await AskAsync(found, "Use my Steam Cloud saves", $"Keep the saves on this {device}", attempt))
         {
             string backup = await Task.Run(() => imports.Apply(pending, DateTime.UtcNow), attempt);
@@ -87,15 +86,35 @@ public sealed class CloudSaveImportFlow
     private const string NotDownloaded = "Saves not downloaded";
     private const string Unchanged = "Your local saves were not changed.";
 
+    private static string GetEffect(string device) =>
+        $"This replaces both Standard and Modded profiles on this {device}. Your current saves are backed up first.";
+
+    internal static string Question(CloudSaveComparison? comparison, int profiles, int finishedRuns, DateTimeOffset latest, int toFetch, int reused)
+    {
+        string device = LauncherTheme.DeviceNoun();
+        string question = GetEffect(device) + "\n"
+            + $"Steam Cloud holds {profiles} {(profiles == 1 ? "profile" : "profiles")} and {finishedRuns} finished {(finishedRuns == 1 ? "run" : "runs")} (last played {latest.ToLocalTime():yyyy-MM-dd HH:mm}).\n"
+            + (toFetch == 0 ? "Use the matching files already on this device?"
+                : reused > 0 ? $"Download {toFetch} changed {(toFetch == 1 ? "file" : "files")} ({reused} unchanged kept locally)?"
+                : $"Download {toFetch} {(toFetch == 1 ? "file" : "files")} to this {device}?");
+        if (comparison is { NewerHere: > 0 } or { OnlyHere: > 0 })
+        {
+            int count = comparison.NewerHere + comparison.OnlyHere;
+            question += $"\n{count} Standard {(count == 1 ? "file is" : "files are")} newer here or missing from Steam Cloud. Send Standard saves first to keep that progress on Steam Cloud.";
+        }
+        return question;
+    }
+
     private static Notice InSyncResult(SaveImportStore imports, string account)
     {
-        const string Same = "Your local saves already match Steam Cloud, so nothing needed to be downloaded.";
+        const string Same = "Your Standard saves already match Steam Cloud.";
         try
         {
-            if (imports.ModdedMatchesSynced(account)) return Notice.Success("Already up to date", Same);
+            if (imports.ModdedMatchesSynced(account)) return Notice.Success("Already up to date", "Both Standard and Modded profiles match Steam Cloud.");
             string? backup = imports.CopySyncedToModded(account, DateTime.UtcNow);
             GD.Print("Steam Cloud saves already here; copied to modded saves", backup != null ? "; previous ones kept in " + Path.GetFileName(backup) : "", ".");
-            return Notice.Success("Modded saves updated", Same + " Your modded saves were updated to match, and the previous modded saves were backed up.");
+            return Notice.Success("Modded saves updated", Same + " Modded profiles now match them."
+                + (backup != null ? " Your previous Modded saves were backed up." : ""));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -116,15 +135,16 @@ public sealed class CloudSaveImportFlow
             List<CloudFileInfo> saves;
             try
             {
-                var all = await Task.Run(() => downloader.ListAsync(attempt), attempt).WaitAsync(attempt);
+                var all = await Task.Run(() => downloader.ListAsync(attempt, retry: onRequest), attempt).WaitAsync(attempt);
                 saves = all.Where(file => SaveImportStore.IsImportable(file.Name)).ToList();
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 GD.PushError("Steam Cloud saves could not be listed: " + error.GetType().Name + ": " + error.Message);
-                return onRequest
-                    ? (Notice.Failure(NotDownloaded, CloudDiagnostics.Describe(error, "listing", LauncherTheme.DeviceNoun()) + " " + Unchanged), null)
-                    : default;
+                if (onRequest)
+                    return (Notice.Failure(NotDownloaded, CloudDiagnostics.Describe(error, "listing", LauncherTheme.DeviceNoun()) + " " + Unchanged), null);
+                _view.SetNotice(Notice.Failure("Couldn't check Steam Cloud", "Starting with local saves. To try again, open Cloud saves in the launcher and tap Get from Steam Cloud."));
+                return default;
             }
             if (saves.Count == 0)
                 return onRequest
@@ -157,13 +177,9 @@ public sealed class CloudSaveImportFlow
             int reusedCount = saves.Count - toFetchCount;
 
             string device = LauncherTheme.DeviceNoun();
-            string question = $"Steam Cloud holds {profiles} {(profiles == 1 ? "profile" : "profiles")} and {finishedRuns} finished {(finishedRuns == 1 ? "run" : "runs")} (last played {saves.Max(file => file.Timestamp).ToLocalTime():yyyy-MM-dd HH:mm}).\n"
-                + (reusedCount > 0
-                    ? $"Download {toFetchCount} changed {(toFetchCount == 1 ? "file" : "files")} ({reusedCount} unchanged kept locally)? "
-                    : $"Download {saves.Count} {(saves.Count == 1 ? "file" : "files")} to this {device}? ")
-                + "Your current saves are copied to a backup first.";
-            if (comparison is { NewerHere: > 0 } or { OnlyHere: > 0 })
-                question += $"\nCaution: this {device} has {comparison.NewerHere + comparison.OnlyHere} files that are newer or not in Steam Cloud. Send them first if you want to keep them.";
+            string question = Question(comparison, profiles, finishedRuns, saves.Max(file => file.Timestamp), toFetchCount, reusedCount);
+            if (onRequest && comparison == null)
+                question = "Couldn't compare the saves on this device with Steam Cloud.\n" + question;
 
             if (!await AskAsync(question, "Download my Steam Cloud saves", $"Keep the saves on this {device}", attempt, onRequest ? "Cloud saves" : null, comparison))
             {
@@ -172,7 +188,6 @@ public sealed class CloudSaveImportFlow
                 return (null, Unchanged);
             }
 
-            // Incremental Get: download only files whose SHA-1/size differ from local disk.
             var toDownload = saves.Where(file => !MatchesLocal(file, localByName)).ToList();
             var reused = saves.Where(file => MatchesLocal(file, localByName)).ToList();
 
@@ -259,13 +274,9 @@ public sealed class CloudSaveImportFlow
         !string.IsNullOrEmpty(cloudFile.Sha1Hex) &&
         mine.Sha1Hex.Equals(cloudFile.Sha1Hex, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<bool> AskAsync(string question, string first, string? second, CancellationToken attempt, string? heading = null,
-        CloudSaveComparison? comparison = null)
-    {
-        _choice = new TaskCompletionSource<bool>();
-        if (comparison != null && second != null) _view.ShowCloudChoice(comparison, question, first, second);
-        else _view.ShowChoice(question, first, second, heading: heading);
-        try { return await _choice.Task.WaitAsync(attempt); }
-        finally { _choice = null; }
-    }
+    private Task<bool> AskAsync(string question, string first, string? second, CancellationToken attempt, string? heading = null,
+        CloudSaveComparison? comparison = null) =>
+        comparison != null && second != null
+            ? _view.AskCloudAsync(comparison, question, first, second, attempt)
+            : _view.AskAsync(question, first, second, heading: heading, cancel: attempt);
 }

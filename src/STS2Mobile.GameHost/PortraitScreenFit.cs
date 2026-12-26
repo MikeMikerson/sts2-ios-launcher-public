@@ -25,36 +25,26 @@ internal sealed class PortraitScreenFit
     /// </summary>
     public static readonly Dictionary<string, float> FittedScreens = new(StringComparer.Ordinal)
     {
-        [Ns + "MainMenu.NMultiplayerSubmenu"] = 1080f,
-        [Ns + "MainMenu.NCompendiumSubmenu"] = 1540f,
+        [PortraitSubmenuLayout.MultiplayerTypeName] = 1080f,
         [Ns + "MainMenu.NJoinFriendScreen"] = 1080f,
         [Ns + "CharacterSelect.NMultiplayerLoadGameScreen"] = 1310f,
         // Custom runs (the load screen): 1380 rather than 1310 so the ascension arrows (shown once an ascension is unlocked,
-        // centred in the left half) stay inside; seen on the phone with a real profile. The custom run and the
-        // daily run are laid out in one column, larger (PortraitSubmenuLayout).
-        [PortraitSubmenuLayout.CustomRunTypeName] = PortraitSubmenuLayout.DesignWidths[PortraitSubmenuLayout.CustomRunTypeName],
+        // centred in the left half) stay inside.
         [Ns + "CustomRun.NCustomRunLoadScreen"] = 1380f,
-        [PortraitSubmenuLayout.DailyRunTypeName] = PortraitSubmenuLayout.DesignWidths[PortraitSubmenuLayout.DailyRunTypeName],
         [Ns + "DailyRun.NDailyRunLoadScreen"] = 1310f,
-        [PortraitSubmenuLayout.CardLibraryTypeName] = PortraitSubmenuLayout.CardLibraryDesignWidth,
         [Ns + "RelicCollection.NRelicCollection"] = 1080f,
         [Ns + "PotionLab.NPotionLab"] = 1080f,
-        // Run history, stats and the profiles (1430, 1240 and 1380 to the width) are laid out larger.
-        [PortraitSubmenuLayout.RunHistoryTypeName] = PortraitSubmenuLayout.RunHistoryDesignWidth,
-        [PortraitSubmenuLayout.StatsTypeName] = PortraitSubmenuLayout.StatsDesignWidth,
         // The timeline keeps its size; its reminder line is kept inside the width.
         [PortraitSubmenuLayout.TimelineTypeName] = 1080f,
-        [PortraitSubmenuLayout.ProfileTypeName] = PortraitSubmenuLayout.ProfileDesignWidth,
         [Ns + "ModdingScreen.NModdingScreen"] = 1080f,
-        [Ns + "Dread.NDreadScreen"] = 1220f,
+        [PortraitMenuLayout.DreadTypeName] = 1220f,
         // In a run, under the top bar. The pause menu is one narrow column of buttons (420 wide, each 80 tall), drawn larger
-        // for touch: at 672 its entries are 44.6 points tall (800 gave 37.5).
+        // for touch: at 672 its entries are 44.6 points tall.
         [Ns + "PauseMenu.NPauseMenu"] = 672f,
-        [Ns + "CardSelection.NChooseABundleSelectionScreen"] = 1160f,
     };
 
-    // Every screen PortraitSubmenuLayout lays out is fitted at its width there (patch notes, the bestiary and the unlock
-    // screens are listed only there).
+    // Every screen PortraitSubmenuLayout lays out (among them the custom and daily runs, in one column, run history, stats
+    // and the profiles) is fitted at its width in PortraitSubmenuLayout.DesignWidths.
     static PortraitScreenFit()
     {
         foreach ((string typeName, float designWidth) in PortraitSubmenuLayout.DesignWidths) FittedScreens[typeName] = designWidth;
@@ -63,7 +53,7 @@ internal sealed class PortraitScreenFit
     /// <summary>Screens shown in a run, below the top bar.</summary>
     public static readonly HashSet<string> InRunScreens = new(StringComparer.Ordinal)
     {
-        Ns + "PauseMenu.NPauseMenu", Ns + "CardSelection.NChooseABundleSelectionScreen",
+        Ns + "PauseMenu.NPauseMenu",
     };
 
     /// <summary>Screens drawn larger than their desktop size: the pause menu and the submenus laid out in one column.</summary>
@@ -94,7 +84,7 @@ internal sealed class PortraitScreenFit
     }
 
     /// <summary>Holds the fit each frame: some screens reset their own rectangle when they open or the window changes.</summary>
-    public void OnProcessFrame(Window root, float capHeight)
+    public void OnProcessFrame(Window root)
     {
         Vector2 canvas = root.GetVisibleRect().Size;
         foreach ((ulong id, float bandTop) in _fitted)
@@ -115,7 +105,19 @@ internal sealed class PortraitScreenFit
 
     private static void Fit(Control screen, float designWidth, bool enlarge, float bandTop, Vector2 canvas)
     {
-        VirtualCanvas fit = PortraitFitMath.Fit(canvas.X, bandTop, canvas.Y - BottomMargin, designWidth, enlarge);
+        float safeBottom = PortraitBetweenLayout.SafeCanvasBottom(screen, canvas.Y);
+        float bottomLimit = Math.Min(canvas.Y - BottomMargin, safeBottom - 12f);
+        // On a short display Godot expands the width. Scaling the whole column with it
+        // would leave no height for the lower controls or the leaderboard.
+        if (canvas.X > SafeAreaCanvas.PortraitWidth)
+        {
+            string? name = screen.GetType().FullName;
+            if (name == PortraitSubmenuLayout.DailyRunTypeName) enlarge = false;
+            if (name is PortraitSubmenuLayout.CustomRunTypeName or PortraitSubmenuLayout.BestiaryTypeName
+                or PortraitSubmenuLayout.CompendiumTypeName or PortraitSubmenuLayout.UnlockCharacterTypeName)
+                designWidth *= canvas.X / SafeAreaCanvas.PortraitWidth;
+        }
+        VirtualCanvas fit = PortraitFitMath.Fit(canvas.X, bandTop, bottomLimit, designWidth, enlarge);
         // The parent's own position on the canvas, so the band is measured on the canvas even under an offset parent.
         Vector2 parentOrigin = screen.GetParent() is Control parent ? parent.GetGlobalTransformWithCanvas().Origin : Vector2.Zero;
         var position = new Vector2(fit.Left, fit.Top) - parentOrigin;

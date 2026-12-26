@@ -26,6 +26,7 @@ public class CloudStoragePolicyTests
         "https://steamugcquincy.blob.core.windows.net/a",
         "https://steamcloud-sgp.oss-accelerate.aliyuncs.com/2868840/abc?OSSAccessKeyId=key&Signature=secret",
         "https://steamcloud-hkg.oss-accelerate.aliyuncs.com/2868840/abc?OSSAccessKeyId=key&Signature=secret",
+        "https://STEAMCLOUD-SGP.oss-accelerate.aliyuncs.com/a",
         "https://steamcloud-sgp.oss-accelerate-overseas.aliyuncs.com/2868840/abc",
         "https://steamcloud-man.oss-ap-southeast-6.aliyuncs.com/2868840/abc",
         "https://steamcloud-ugc-hkg.oss-cn-hongkong.aliyuncs.com/2868840/abc",
@@ -76,6 +77,7 @@ public class CloudStoragePolicyTests
     [InlineData("http://steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
     [InlineData("https://steamcloud-sgp.oss-accelerate.aliyuncs.com:8443/a")]
     [InlineData("wss://steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
+    [InlineData("wss://steamcloud-hkg.oss-accelerate.aliyuncs.com/a")]
     [InlineData("https://user:pw@steamcloud-sgp.oss-accelerate.aliyuncs.com/a")]
     [InlineData("https://steamcloud-sgp.oss-accelerate.aliyuncs.com/a#fragment")]
     [InlineData("https://steamusercontent.com/a")]
@@ -87,10 +89,12 @@ public class CloudStoragePolicyTests
     [InlineData("wss://cdn.steamusercontent.com/a")]
     [InlineData("https://user:pw@cdn.steamusercontent.com/a")]
     [InlineData("https://cdn.steamusercontent.com/a#fragment")]
+    [InlineData("https://steamusercontent-b.akamaihd.net/a")]
     [InlineData("https://attacker.akamaihd.net/a")]
     [InlineData("https://x.steamusercontent-a.akamaihd.net/a")]
     [InlineData("https://steamusercontent-a.akamaihd.net.attacker.test/a")]
     [InlineData("http://steamusercontent-a.akamaihd.net/a")]
+    [InlineData("https://steamusercontent-a.akamaihd.net:8443/a")]
     [InlineData("https://attacker.s3-accelerate.amazonaws.com/a")]
     [InlineData("https://steamugc.blob.core.windows.net/a")]
     [InlineData("https://steamugcaccountnamewaytoolong.blob.core.windows.net/a")]

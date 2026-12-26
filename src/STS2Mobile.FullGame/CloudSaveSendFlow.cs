@@ -14,7 +14,7 @@ namespace STS2Mobile.FullGame;
 /// <summary>
 /// Sends local saves (Standard or explicitly chosen Modded profiles) to Steam Cloud when confirmed by the player.
 /// Backs up every Steam Cloud file it replaces or removes before writing, never removes run history,
-/// reports determinate progress with cancellation, and formats actionable failure diagnostics.
+/// reports progress as a fraction and can be cancelled, and says what failed and what the player can do about it.
 /// </summary>
 public sealed class CloudSaveSendFlow
 {
@@ -26,19 +26,15 @@ public sealed class CloudSaveSendFlow
     private const string Unchanged = "Nothing changed: Steam Cloud is as it was.";
     private readonly LauncherView _view;
     private readonly SteamLoginSession _login;
-    private TaskCompletionSource<bool>? _choice;
 
     public CloudSaveSendFlow(LauncherView view, SteamLoginSession login)
     {
         _view = view;
         _login = login;
-        _view.ChoiceMade += answer => _choice?.TrySetResult(answer);
     }
 
     /// <summary><c>STS2_CLOUD_SEND_DRY_RUN=1</c>: everything but the upload calls.</summary>
     public static bool DryRun => OS.GetEnvironment("STS2_CLOUD_SEND_DRY_RUN") == "1";
-
-    public Task<(Notice? Result, string? Status)> SendAsync(CancellationToken attempt) => SendAsync(SaveSetKind.Standard, attempt);
 
     public async Task<(Notice? Result, string? Status)> SendAsync(SaveSetKind sourceSet, CancellationToken attempt)
     {
@@ -56,8 +52,7 @@ public sealed class CloudSaveSendFlow
         }
         if (local.Count == 0)
         {
-            string setLabel = sourceSet == SaveSetKind.Modded ? "modded saves" : "saves";
-            return (Notice.Failure(NotSent, $"This {LauncherTheme.DeviceNoun()} has no {setLabel} for this account yet, so there is nothing to send. Steam Cloud is as it was."), null);
+            return (Notice.Failure(NotSent, $"This {LauncherTheme.DeviceNoun()} has no {sourceSet} saves for this account yet, so there is nothing to send. Steam Cloud is as it was."), null);
         }
 
         var connection = _login.Connection;
@@ -85,7 +80,7 @@ public sealed class CloudSaveSendFlow
                 return (NothingToSendNotice(comparison), null);
             }
 
-            if (!await AskAsync(comparison, Question(comparison, dryRun, sourceSet), attempt))
+            if (!await _view.AskCloudAsync(comparison, Question(comparison, dryRun, sourceSet), ConfirmLabel, DeclineLabel, attempt, sourceSet))
             {
                 GD.Print("Cloud send declined; Steam Cloud is unchanged.");
                 return (null, Unchanged);
@@ -192,8 +187,7 @@ public sealed class CloudSaveSendFlow
     {
         string device = LauncherTheme.DeviceNoun();
         var lines = new List<string>();
-        string fromLabel = sourceSet == SaveSetKind.Modded ? "your Modded saves" : $"this {device}";
-        string write = $"This writes {comparison.ToSend.Count} {Files(comparison.ToSend.Count)} from {fromLabel} to Steam Cloud";
+        string write = $"This writes {comparison.ToSend.Count} {Files(comparison.ToSend.Count)} from your {sourceSet} saves to Steam Cloud";
         if (comparison.ToRemove.Count > 0)
             write += $", and removes {comparison.ToRemove.Count} no longer present here ({Names(comparison.ToRemove)})";
         lines.Add(write + ".");
@@ -235,12 +229,4 @@ public sealed class CloudSaveSendFlow
 
     private static bool ConfirmedByAutoTap =>
         (OS.GetEnvironment("STS2_AUTO_TAP") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).Contains(ConfirmLabel);
-
-    private async Task<bool> AskAsync(CloudSaveComparison comparison, string question, CancellationToken attempt)
-    {
-        _choice = new TaskCompletionSource<bool>();
-        _view.ShowCloudChoice(comparison, question, ConfirmLabel, DeclineLabel);
-        try { return await _choice.Task.WaitAsync(attempt); }
-        finally { _choice = null; }
-    }
 }

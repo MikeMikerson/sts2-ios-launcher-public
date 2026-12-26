@@ -25,6 +25,12 @@ public sealed partial class GameEntry : Node, IGameEntry
     /// <inheritdoc />
     public bool GameCreated { get; private set; }
 
+    public GameEntry()
+    {
+        // The launcher constructs the entry after loading the prepared game and before it offers Play.
+        if (OS.GetEnvironment("STS2_PROOF_OFFLINE") == "1") PortraitProof.VerifyOfflineSimulator();
+    }
+
     public override void _Ready()
     {
         AddChild(_graphics);
@@ -35,11 +41,14 @@ public sealed partial class GameEntry : Node, IGameEntry
     public async Task StartAsync()
     {
         System.Net.Http.HttpClient.DefaultProxy = new GameNetworkProxy(ModStartWatch.ConnectionRefused);
+        // Play runs this again after a start that failed, so the handlers come off first and each report is made once.
+        NetworkNameCheck.Refused -= ModStartWatch.HostRefused;
         NetworkNameCheck.Refused += ModStartWatch.HostRefused;
+        SteamCallWatch.ModCall -= ModStartWatch.SteamCallMade;
         SteamCallWatch.ModCall += ModStartWatch.SteamCallMade;
         PrepareMods();
         UnlockAllApplier.Bind(ProjectSettings.GlobalizePath("user://launcher"));
-        using var scene =ResourceLoader.Load<PackedScene>(GameScene) ?? throw new InvalidDataException("Recovered game scene is missing.");
+        using var scene = ResourceLoader.Load<PackedScene>(GameScene) ?? throw new InvalidDataException($"The game's scene {GameScene} is missing.");
         var game = scene.Instantiate<NGame>();
         GameCreated = true;
         GetTree().Root.AddChild(game);
@@ -86,10 +95,10 @@ public sealed partial class GameEntry : Node, IGameEntry
     }
 
     /// <summary>
-    /// Hands the game's mod loader the woven code mods listed beside the game, which the assembly hook finds in the same
-    /// folder, and their manifests in the app's mods folder; publishes the imported mods that are on there (a mod without code as
-    /// its manifest and pack only), lets those with an assembly patch the game with Harmony, and gives each its approved relay.
-    /// The loader runs during the game's own startup, after this.
+    /// Readies mods for the game's mod loader, which runs during the game's own startup, after this. The built-in code mods, woven
+    /// into the game at preparation and listed in its catalog, get their manifests in the app's mods folder, and the assembly hook
+    /// finds their assemblies beside the game. The imported mods that are turned on are published to the mods folder (a mod without
+    /// code as its manifest and pack only), those with an assembly may patch the game with Harmony, and each gets its approved relay.
     /// </summary>
     private static void PrepareMods()
     {

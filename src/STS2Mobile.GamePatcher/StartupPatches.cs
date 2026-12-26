@@ -11,12 +11,12 @@ internal static class StartupPatches
     [
         new("No second engine entry point", true, RemoveEntryPoint),
         new("Steam ownership checked by the launcher", true, patch =>
-            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Nodes.NGame", "InitializePlatform"), "Require launcher Steam ownership verification, never editor skipping.",
+            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Nodes.NGame", "InitializePlatform"), "Ownership is checked through the launcher's signed-in Steam account, with no editor bypass.",
                 il => CallAdapter(il, patch.Adapter("RuntimeServices", "RequireOwnershipAsync")))),
         new("No JIT warmup", false, patch =>
             patch.Noop(patch.Method("MegaCrit.Sts2.Core.Helpers.OneTimeInitialization", "PrewarmJit"), "iOS has no JIT (the game's code runs under Mono's interpreter), so there is nothing to prewarm.")),
         new("Steam Cloud through the launcher", true, patch =>
-            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Nodes.NGame", "DoCloudSync"), "Coordinate cloud startup through guarded launcher service.",
+            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Nodes.NGame", "DoCloudSync"), "Steam Cloud sync at startup goes through the launcher.",
                 il => CallAdapter(il, patch.Adapter("RuntimeServices", "SynchronizeCloudAsync")))),
         new("Player id from the signed-in account", true, patch =>
             patch.Replace(patch.Method(PlatformUtil, "GetLocalPlayerId"), "Use authenticated Steam account identity.",
@@ -39,7 +39,7 @@ internal static class StartupPatches
                 });
         }),
         new("Saves in the app's Steam folder", true, patch =>
-            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Saves.UserDataPathProvider", "GetPlatformDirectoryName"), "Keep Steam save namespace inside host's separate sandbox.", il =>
+            patch.Replace(patch.Method("MegaCrit.Sts2.Core.Saves.UserDataPathProvider", "GetPlatformDirectoryName"), "Saves go in a steam folder in the app's own data.", il =>
             {
                 il.Emit(OpCodes.Ldstr, "steam");
                 il.Emit(OpCodes.Ret);
@@ -47,12 +47,17 @@ internal static class StartupPatches
         new("Links stay inside the app", true, patch =>
         {
             var methods = new[] { "MegaCrit.Sts2.Core.Platform.Steam.SteamPlatformUtilStrategy", "MegaCrit.Sts2.Core.Platform.Null.NullPlatformUtilStrategy" }
-                .Select(type => patch.Method(type, "OpenUrl")).ToArray();
+                .Select(type => patch.Method(type, "MegaCrit.Sts2.Core.Platform.IPlatformUtilStrategy.OpenUrl", "OpenUrl")).ToArray();
             foreach (var method in methods)
-                patch.Replace(method, "Disable external browser escape until guarded presentation is available.", il =>
+                patch.Replace(method, "Refuse external links, which would open a browser outside the app's network policy.", il =>
                 {
                     il.Emit(OpCodes.Ldarg_1);
-                    CallAdapter(il, patch.Adapter("RuntimeServices", "RejectExternalLink"));
+                    // A WebLink argument reaches the adapter as its ToString, the absolute URI; a bool return says the link did not open.
+                    if (method.Parameters[0].ParameterType.MetadataType != MetadataType.String)
+                        il.Emit(OpCodes.Callvirt, new MethodReference("ToString", patch.Module.TypeSystem.String, patch.Module.TypeSystem.Object) { HasThis = true });
+                    il.Emit(OpCodes.Call, patch.Adapter("RuntimeServices", "RejectExternalLink"));
+                    if (method.ReturnType.MetadataType == MetadataType.Boolean) il.Emit(OpCodes.Ldc_I4_0);
+                    il.Emit(OpCodes.Ret);
                 });
         }),
         new("No desktop system report", true, patch =>

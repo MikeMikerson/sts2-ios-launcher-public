@@ -5,24 +5,16 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Nodes;
+using STS2Mobile.Platform;
 
 namespace STS2Mobile.GameHost;
 
 /// <summary>
-/// Landscape plays as the regular game does, apart from touch working. With real touch events:
-/// <list type="bullet">
-/// <item><c>stock-landscape</c>: Portrait Mode never on. A tap on a hand card opens no inspect screen; choose a card, a relic
-/// choice, a card reward and a shop item are each taken by one tap, with no Choose button; and the phone's touch helpers track
-/// nothing.</item>
-/// <item><c>switch-mid-choice</c>: a card reward opened in portrait keeps its Choose button when Portrait Mode is turned off
-/// over it, and Choose still takes the card; the next card reward, opened in landscape, is one tap; and one opened in landscape
-/// gets its Choose button when Portrait Mode is turned on over it.</item>
-/// </list>
-/// Both start a run, so they are for the simulator only.
+/// Simulator touch proofs for landscape choices and rotating with a card reward selected.
 /// </summary>
 internal static partial class PortraitProof
 {
-    private static async Task RunStockLandscapeAsync(SceneTree tree, NGame game)
+    private static async Task RunLandscapeHandChoicesAsync(SceneTree tree, NGame game)
     {
         ClearNextStepFile();
         await EnsureLandscapeAsync(tree, game);
@@ -38,7 +30,7 @@ internal static partial class PortraitProof
         object overlays = StaticProp(GameType(ScreensNs + "Overlays.NOverlayStack"), "Instance")!;
         IList deck = DeckCards(player);
 
-        // The hand: a tap picks the card up as a click does on a desktop; no inspect screen opens.
+        // The hand: a tap opens the card large, as in portrait, and leaves nothing held; a tap on the backdrop closes it.
         await TrimHandToAsync(Sts2, player, ["STRIKE_IRONCLAD", "DEFEND_IRONCLAD", "BASH", "DEFEND_IRONCLAD", "STRIKE_IRONCLAD"]);
         await WaitFramesAsync(tree, 60);
         List<Control> hand = HandHolders(tree);
@@ -47,66 +39,64 @@ internal static partial class PortraitProof
             await TapAsync(tree, PointOnCard(hand[2], 0.5f, 0.25f));
             await WaitFramesAsync(tree, 40);
         }
-        await TouchStepAsync(tree, "stock-hand-tap", $"cards={hand.Count} phone-inspects={PhoneTouchCards.InspectsOpened} card-held={InCardPlay(tree)}", results);
+        await TouchStepAsync(tree, "landscape-hand-tap", $"cards={hand.Count} phone-inspects={PhoneTouchCards.InspectsOpened} card-held={InCardPlay(tree)}", results);
+        await TapAsync(tree, tree.Root.GetVisibleRect().Size * new Vector2(0.15f, 0.3f));
+        await WaitFramesAsync(tree, 40);
         if (Descendants(tree.Root).OfType<Control>().FirstOrDefault(c => c.GetType().Name == "NPlayerHand") is { } handNode)
             handNode.GetType().GetMethod("CancelAllCardPlay", AnyInstance, null, Type.EmptyTypes, null)?.Invoke(handNode, null);
         await WaitFramesAsync(tree, 30);
 
-        // Choose a card: one tap takes it, and there is no Choose button.
         object chooseScreen = CallStatic(GameType(cs + "NChooseACardSelectionScreen"), "ShowScreen",
             TypedList("MegaCrit.Sts2.Core.Models.CardModel", deck.Cast<object>().Skip(4).Take(3)), true)!;
         Task chooseTask = (Task)Call(chooseScreen, "CardsSelected")!;
         await WaitFramesAsync(tree, 70);
         var screen = (Control)chooseScreen;
         List<Control> cards = RowItems(screen, "CardRow");
-        await TouchStepAsync(tree, "stock-choice-card-open", DescribeChoice(screen, cards, chooseTask), results);
+        await TouchStepAsync(tree, "landscape-choice-card-open", DescribeChoice(screen, cards, chooseTask), results);
         if (cards.Count > 0)
         {
             string expected = CardName(cards[0]);
             await TapAsync(tree, CentreOf(cards[0]));
             await WaitFramesAsync(tree, 60);
-            await TouchStepAsync(tree, "stock-choice-card-tap", $"expected={expected} {DescribeTask(chooseTask)}", results);
+            await TouchStepAsync(tree, "landscape-choice-card-tap", $"expected={expected} {DescribeTask(chooseTask)}", results);
         }
         Call(overlays, "Clear");
         await WaitFramesAsync(tree, 20);
 
-        // A relic choice: one tap takes it.
         var relicScreen = (Control)CallStatic(GameType(ScreensNs + "NChooseARelicSelection"), "ShowScreen",
             TypedList("MegaCrit.Sts2.Core.Models.RelicModel", ModelDbList("AllRelics").Skip(10).Take(3).Select(r => Call(r, "ToMutable")!)))!;
         Task relicTask = (Task)Call(relicScreen, "RelicsSelected")!;
         await WaitFramesAsync(tree, 70);
         List<Control> relics = RowItems(relicScreen, "RelicRow");
-        await TouchStepAsync(tree, "stock-choice-relic-open", DescribeChoice(relicScreen, relics, relicTask), results);
+        await TouchStepAsync(tree, "landscape-choice-relic-open", DescribeChoice(relicScreen, relics, relicTask), results);
         if (relics.Count > 0)
         {
             string expected = RelicName(relics[0]);
             await TapAsync(tree, CentreOf(relics[0]));
             await WaitFramesAsync(tree, 60);
-            await TouchStepAsync(tree, "stock-choice-relic-tap", $"expected={expected} {DescribeTask(relicTask)}", results);
+            await TouchStepAsync(tree, "landscape-choice-relic-tap", $"expected={expected} {DescribeTask(relicTask)}", results);
         }
         Call(overlays, "Clear");
         await WaitFramesAsync(tree, 20);
 
-        // The fight's card reward: the list takes a tap at once, and one tap on a card takes it.
         await RunConsoleCmdAsync(Sts2, "WinConsoleCmd", player, []);
         Control? rewards = await WaitForRewardsAsync(tree);
         await WaitFramesAsync(tree, 90);
         DismissFtues(tree, Sts2);
         await WaitFramesAsync(tree, 40);
-        await TouchStepAsync(tree, "stock-rewards-list", $"guarded={PhoneRewardTapGuard.TrackedForProof()} {DescribeRewardScreens(tree)}", results);
+        await TouchStepAsync(tree, "landscape-rewards-list", $"guarded={PhoneRewardTapGuard.TrackedForProof()} {DescribeRewardScreens(tree)}", results);
         Control? cardScreen = await OpenCardRewardAsync(tree, rewards);
-        await TouchStepAsync(tree, "stock-card-reward-open", DescribeCardScreen(cardScreen, player), results);
+        await TouchStepAsync(tree, "landscape-card-reward-open", DescribeCardScreen(cardScreen, player), results);
         if (cardScreen != null && RewardCards(cardScreen) is { Count: > 0 } rewardCards)
         {
             int deckBefore = DeckCards(player).Count;
             await TapAsync(tree, CentreOf(rewardCards[0]));
             await WaitFramesAsync(tree, 70);
-            await TouchStepAsync(tree, "stock-card-reward-tap", $"deck={deckBefore}->{DeckCards(player).Count} {DescribeRewardScreens(tree)}", results);
+            await TouchStepAsync(tree, "landscape-card-reward-tap", $"deck={deckBefore}->{DeckCards(player).Count} {DescribeRewardScreens(tree)}", results);
         }
         Call(overlays, "Clear");
         await WaitFramesAsync(tree, 20);
 
-        // The shop: one tap buys.
         player.GetType().GetProperty("Gold")!.SetValue(player, 999);
         await RunConsoleCmdAsync(Sts2, "RoomConsoleCmd", player, ["Shop"]);
         await WaitFramesAsync(tree, 120);
@@ -117,16 +107,16 @@ internal static partial class PortraitProof
         DismissFtues(tree, Sts2);
         await WaitFramesAsync(tree, 20);
         List<Control> slots = ShopSlots(tree);
-        await TouchStepAsync(tree, "stock-shop-open", DescribeShop(player, slots), results);
+        await TouchStepAsync(tree, "landscape-shop-open", DescribeShop(player, slots), results);
         if (slots.FirstOrDefault(s => s.GetType().Name == "NMerchantRelic") is { } relicSlot)
         {
             await TapAsync(tree, CentreOf(relicSlot));
             await WaitFramesAsync(tree, 60);
-            await TouchStepAsync(tree, "stock-shop-relic-tap", DescribeShop(player, slots), results);
+            await TouchStepAsync(tree, "landscape-shop-relic-tap", DescribeShop(player, slots), results);
         }
 
-        await TouchStepAsync(tree, "stock-helpers", DescribeTouchHelpers(), results);
-        GD.Print("Stock landscape results: " + string.Join("; ", results));
+        await TouchStepAsync(tree, "landscape-touch-helpers", DescribeTouchHelpers(), results);
+        GD.Print("Landscape hand and choices results: " + string.Join("; ", results));
     }
 
     private static async Task RunSwitchMidChoiceAsync(SceneTree tree, NGame game)
@@ -157,75 +147,114 @@ internal static partial class PortraitProof
         DismissFtues(tree, Sts2);
         await WaitFramesAsync(tree, 40);
 
-        // Opened in portrait: a tap selects. Portrait Mode off over it: the screen still waits for Choose, and Choose takes.
-        Control? cardScreen = await OpenCardRewardAsync(tree, rewards);
-        if (cardScreen != null && RewardCards(cardScreen) is { Count: > 0 } first)
+        Rect2[]? landscapeTargets = null;
+        Rect2[]? landscapeArtwork = null;
+        static float ButtonDrift(Rect2[] initial, Rect2[] current)
         {
-            await TapAsync(tree, CentreOf(first[0]));
+            if (current.Length != initial.Length) return float.PositiveInfinity;
+            float drift = 0f;
+            for (int i = 0; i < current.Length; i++)
+            {
+                drift = Math.Max(drift, current[i].Position.DistanceTo(initial[i].Position));
+                drift = Math.Max(drift, current[i].End.DistanceTo(initial[i].End));
+            }
+            return drift;
+        }
+
+        async Task TakeReward(string name, bool? rotateToPortrait)
+        {
+            Control offer = await OpenCardRewardAsync(tree, rewards) ?? throw new InvalidOperationException("No pending card reward.");
+            List<Control> cards = RewardCards(offer);
+            int deckBefore = DeckCards(player).Count;
+            if (FindScreen(tree, "NPowerCardFtue") != null)
+            {
+                await AuditStepAsync(tree, name + "-power-help", null);
+                await TapFtueConfirmAsync(tree);
+                if (FindScreen(tree, "NPowerCardFtue") != null || !offer.IsVisibleInTree() || DeckCards(player).Count != deckBefore)
+                    throw new InvalidOperationException("The Power tutorial did not return to the pending reward.");
+            }
+            await TapAsync(tree, CentreOf(cards[0]));
             await WaitFramesAsync(tree, 30);
-        }
-        await TouchStepAsync(tree, "switch-portrait-selected", DescribeCardScreen(cardScreen, player), results);
-        await TogglePortraitMidRunAsync(tree, Sts2, portrait: false);
-        await WaitFramesAsync(tree, 60);
-        cardScreen = FindScreen(tree, "NCardRewardSelectionScreen");
-        await TouchStepAsync(tree, "switch-landscape-still-choose", DescribeCardScreen(cardScreen, player), results);
-        int deckBefore = DeckCards(player).Count;
-        if (ChooseButton(cardScreen) is { } choose)
-        {
-            await TapAsync(tree, CentreOf(choose));
+            async Task CheckPending(string step)
+            {
+                Control? current = FindScreen(tree, "NCardRewardSelectionScreen");
+                bool pending = current == offer && PhoneCardRewardChoice.SelectedIndex(offer) == 0 &&
+                    cards.SequenceEqual(RewardCards(offer)) && ChooseButton(offer) is { } choose &&
+                    choose.IsVisibleInTree() && Prop(choose, "IsEnabled") is true && DeckCards(player).Count == deckBefore;
+                string geometry = "";
+                if (pending && !SafeAreaCanvas.IsPortrait)
+                {
+                    Control row = offer.GetNode<Control>("UI/CardRow");
+                    Control outline = cards[0].GetNode<Control>("PhoneSelectedOutline");
+                    Rect2 border = CanvasRectOf(outline);
+                    bool leftmost = cards.Count > 1 && cards.Skip(1).All(c => CentreOf(c).X > border.GetCenter().X);
+                    float nativeWidth = outline.Size.X * cards[0].Scale.X * row.GetGlobalTransformWithCanvas().X.Length() / row.Scale.X;
+                    var buttons = offer.GetNode<Control>("UI/RewardAlternatives").GetChildren().OfType<Control>()
+                        .Where(c => c.GetType().Name == "NCardRewardAlternativeButton" && c.IsVisibleInTree())
+                        .ToArray();
+                    Rect2[] targets = buttons.Select(TouchRectOf).ToArray();
+                    Rect2[] artwork = buttons.Select(CanvasRectOf).ToArray();
+                    var safe = LandscapeSafeArea.Measure(tree.Root);
+                    bool sizeOk = safe.IsDesktopSized ? Math.Abs(border.Size.X - nativeWidth) <= 1f : border.Size.X > nativeWidth + 1f;
+                    float top = targets.Select(b => b.Position.Y).DefaultIfEmpty().Min();
+                    landscapeTargets ??= targets;
+                    landscapeArtwork ??= artwork;
+                    float drift = Math.Max(ButtonDrift(landscapeTargets, targets), ButtonDrift(landscapeArtwork, artwork));
+                    bool clear = targets.Length >= 2 && targets.All(b => InsideSafe(b, safe)) &&
+                        top >= border.End.Y + 6f && drift <= 0.1f;
+                    geometry = $" leftmost={leftmost} width={border.Size.X:F1}/{nativeWidth:F1} buttons-clear={clear} drift={drift} top={top:F1} border={border.End.Y:F1}";
+                    pending = leftmost && sizeOk && clear;
+                }
+                await TouchStepAsync(tree, step, $"pending={pending}{geometry} {DescribeCardScreen(current, player)}", results);
+                if (!pending) throw new InvalidOperationException($"Reward selection or geometry changed at {step}.");
+            }
+            await CheckPending(name + "-selected");
+            if (rotateToPortrait is bool portrait)
+            {
+                await TogglePortraitMidRunAsync(tree, Sts2, portrait);
+                await WaitFramesAsync(tree, 60);
+                if (SafeAreaCanvas.IsPortrait != portrait) throw new InvalidOperationException("The game orientation did not change.");
+                await CheckPending(name + "-rotated");
+                if (!portrait)
+                {
+                    await TapAsync(tree, CentreOf(cards[0]));
+                    await WaitFramesAsync(tree, 35);
+                    await CheckPending(name + "-preview");
+                    if (!Descendants(game).OfType<Control>().Any(c => c.GetType().Name == "NHoverTipSet" &&
+                            c.IsVisibleInTree() && Equals(Field(c, "_owner"), cards[0])))
+                        throw new InvalidOperationException("The selected Uppercut's keyword descriptions did not reopen.");
+                }
+            }
+            await TapAsync(tree, CentreOf(ChooseButton(offer)!));
             await WaitFramesAsync(tree, 70);
+            int deckAfter = DeckCards(player).Count;
+            await TouchStepAsync(tree, name + "-chosen", $"deck={deckBefore}->{deckAfter} {DescribeRewardScreens(tree)}", results);
+            if (deckAfter != deckBefore + 1 || FindScreen(tree, "NCardRewardSelectionScreen") != null)
+                throw new InvalidOperationException("Choose did not take exactly one card and close its offer.");
         }
-        await TouchStepAsync(tree, "switch-landscape-chosen", $"deck={deckBefore}->{DeckCards(player).Count} {DescribeRewardScreens(tree)}", results);
-
-        // Opened in landscape: no Choose button, and one tap takes the card.
-        cardScreen = await OpenCardRewardAsync(tree, FindScreen(tree, "NRewardsScreen"));
-        await TouchStepAsync(tree, "switch-landscape-next-open", DescribeCardScreen(cardScreen, player), results);
-        deckBefore = DeckCards(player).Count;
-        if (cardScreen != null && RewardCards(cardScreen) is { Count: > 0 } second)
-        {
-            await TapAsync(tree, CentreOf(second[0]));
-            await WaitFramesAsync(tree, 70);
-        }
-        await TouchStepAsync(tree, "switch-landscape-next-tap", $"deck={deckBefore}->{DeckCards(player).Count} {DescribeRewardScreens(tree)}", results);
-
-        // Opened in landscape, Portrait Mode on over it: the open screen gets Choose, a tap selects and Choose takes.
-        cardScreen = await OpenCardRewardAsync(tree, FindScreen(tree, "NRewardsScreen"));
-        await TogglePortraitMidRunAsync(tree, Sts2, portrait: true);
-        await WaitFramesAsync(tree, 60);
-        cardScreen = FindScreen(tree, "NCardRewardSelectionScreen");
-        await TouchStepAsync(tree, "switch-portrait-over-open", DescribeCardScreen(cardScreen, player), results);
-        deckBefore = DeckCards(player).Count;
-        if (cardScreen != null && RewardCards(cardScreen) is { Count: > 0 } third)
-        {
-            await TapAsync(tree, CentreOf(third[0]));
-            await WaitFramesAsync(tree, 30);
-        }
-        await TouchStepAsync(tree, "switch-portrait-over-selected", DescribeCardScreen(FindScreen(tree, "NCardRewardSelectionScreen"), player), results);
-        if (ChooseButton(FindScreen(tree, "NCardRewardSelectionScreen")) is { } chooseOver)
-        {
-            await TapAsync(tree, CentreOf(chooseOver));
-            await WaitFramesAsync(tree, 70);
-        }
-        await TouchStepAsync(tree, "switch-portrait-over-chosen", $"deck={deckBefore}->{DeckCards(player).Count} {DescribeRewardScreens(tree)} {DescribeTouchHelpers()}", results);
-
+        await TakeReward("switch-to-landscape", false);
+        await TakeReward("switch-stay-landscape", null);
+        await TakeReward("switch-to-portrait", true);
         GD.Print("Switch mid choice results: " + string.Join("; ", results));
     }
 
     /// <summary>
-    /// <c>map-acts</c> (on a phone, the two boss icons at the top of act 3 could not be seen): in
-    /// portrait, the map of act 1 and of act 3 (two bosses at ascension 10) scrolled as far up as it goes, with where each boss
-    /// point sits against the band under the top bar and relics, and the top bar's own boss icons. It starts a run.
+    /// <c>map-acts</c>: in portrait, the map of act 1 and of act 3 (two bosses at ascension 10) scrolled as far up as it
+    /// goes, with where each boss point sits against the band under the top bar and relics, and the top bar's own boss
+    /// icons. It starts a run.
     /// </summary>
     private static async Task RunMapActsAsync(SceneTree tree, NGame game)
     {
         ClearNextStepFile();
         await EnsurePortraitAsync(tree, game);
-        // Five potion slots: the fullest the top bar's row gets, so the boss icons are measured with the least room.
-        object player = await StartProofRunAsync(tree, game, characterIndex: 0, fivePotions: true, thirtyRelics: false, pageTwo: false, addThreePotions: false, closeRelicHover: true);
+        object player = await StartProofRunAsync(tree, game, 0, false, false, false, addThreePotions: true, closeRelicHover: true);
+        Call(player, "AddToMaxPotionCount", 5 - (int)Prop(player, "MaxPotionCount")!);
         await WaitFramesAsync(tree, 120);
         DismissFtues(tree, Sts2);
         var results = new List<string>();
         var map = (Control)StaticProp(GameType(ScreensNs + "Map.NMapScreen"), "Instance")!;
+        if (!map.IsVisibleInTree()) Call(map, "Open", false);
+        await WaitFramesAsync(tree, 60);
         await ScrollMapToTopAsync(tree, map);
         await TouchStepAsync(tree, "map-act1-top", DescribeMapTop(tree, map), results);
         await RunConsoleCmdAsync(Sts2, "ActConsoleCmd", player, ["3"]);
@@ -240,11 +269,36 @@ internal static partial class PortraitProof
         await RunConsoleCmdAsync(Sts2, "RoomConsoleCmd", player, ["Shop"]);
         await WaitFramesAsync(tree, 240);
         await TouchStepAsync(tree, "map-act3-room", DescribeMapTop(tree, map), results);
+        await CheckBossPair("map-act3-bosses");
         await TogglePortraitMidRunAsync(tree, Sts2, portrait: false);
         if (!map.IsVisibleInTree()) Call(map, "Open", false);
         await WaitFramesAsync(tree, 120);
         await TouchStepAsync(tree, "map-act3-landscape", DescribeMapTop(tree, map), results);
-        GD.Print("Map acts results: " + string.Join("; ", results));
+        if (!map.IsVisibleInTree()) throw new InvalidOperationException("Landscape map did not open.");
+        var pill = LandscapeMapLegendLayout.LegendPill(map) ?? throw new InvalidOperationException("Legend button missing.");
+        var belt = FindScreen(tree, "NTopBar")!.GetNode<Control>("%PotionContainer");
+        await TapAsync(tree, CentreOf(pill));
+        await WaitFramesAsync(tree, 35);
+        var legend = map.GetNode<Control>("%MapLegend");
+        bool opened = legend.IsVisibleInTree() && !CanvasRectOf(pill).Intersects(CanvasRectOf(belt)) &&
+            !CanvasRectOf(legend).Intersects(CanvasRectOf(belt)) && !CanvasRectOf(legend).Intersects(CanvasRectOf(pill));
+        await TouchStepAsync(tree, "map-act3-legend", $"pass={opened} button={CanvasRect(pill)} belt={CanvasRect(belt)} drawer={CanvasRect(legend)}", results);
+        if (!opened) throw new InvalidOperationException("Legend obscured or closed.");
+        await TapAsync(tree, CentreOf(pill));
+        await WaitFramesAsync(tree, 30);
+        await CheckBossPair("map-act3-bosses-landscape");
+
+        async Task CheckBossPair(string step)
+        {
+            var boss = FindScreen(tree, "NTopBar")!.GetNode<Control>("%BossIcon");
+            object act = Prop(Prop(player, "RunState")!, "Act")!;
+            string NameOf(string field) => (string)Call(Prop(Prop(act, field)!, "Title")!, "GetFormattedText")!;
+            var (_, text) = await TapBarTipAsync(tree, game, boss, boss);
+            bool both = text.Contains(NameOf("BossEncounter"), StringComparison.OrdinalIgnoreCase) &&
+                text.Contains(NameOf("SecondBossEncounter"), StringComparison.OrdinalIgnoreCase);
+            await TouchStepAsync(tree, step, $"pass={both} length={text.Length} {DescribeMapTop(tree, map)}", results);
+            if (!both) throw new InvalidOperationException("Expected both boss names.");
+        }
     }
 
     /// <summary>Asks for more scroll than any limit allows and lets the game's and the portrait layout's limits settle it.</summary>
@@ -278,12 +332,12 @@ internal static partial class PortraitProof
         {
             Control? icon = topBar.GetNodeOrNull<Control>("%BossIcon");
             Control? first = icon?.GetNodeOrNull<Control>("Icon");
-            Control? second = first?.GetChildren().OfType<Control>().FirstOrDefault(c => c.Name.ToString() != "Outline");
+            Control? second = first?.GetChildren().OfType<Control>().FirstOrDefault(c => c.Name.ToString() != "Outline" && !PhoneHitArea.IsPadNode(c));
             Control? mapButton = topBar.GetNodeOrNull<Control>("%Map");
             Control? leftBox = topBar.GetNodeOrNull<Control>("LeftAlignedStuff");
             string Shown(Control? c) => c == null ? "none" : $"{(c.IsVisibleInTree() ? "" : "hidden ")}{CanvasRect(c)}";
             bool clear = second == null || !second.IsVisibleInTree() || mapButton == null ||
-                second.GetGlobalRect().End.X <= mapButton.GetGlobalRect().Position.X;
+                (!second.GetGlobalRect().Intersects(mapButton.GetGlobalRect()) && second.GetGlobalRect().End.X <= canvasWidth);
             bar = $"boss-icon={Shown(icon)} first={Shown(first)} second={Shown(second)} map-button={Shown(mapButton)} second-clear-of-map-button={clear} left-row={Shown(leftBox)}";
         }
         return $"map-visible={map.IsVisibleInTree()} mapX={mapPos.X:F1} mapY={mapPos.Y:F0} points[{points}] limits={PortraitBetweenLayout.MapScrollLimits(map, tree.Root)} band={bandTop:F0}..{bandBottom:F0} boss[{Boss("_bossPointNode")}] second[{Boss("_secondBossPointNode")}] top-bar[{bar}]";
@@ -311,7 +365,6 @@ internal static partial class PortraitProof
         return FindScreen(tree, "NCardRewardSelectionScreen");
     }
 
-    /// <summary>What the phone's touch helpers track now: all zero in a launch that stayed in landscape.</summary>
     private static string DescribeTouchHelpers() =>
         $"phone-inspects={PhoneTouchCards.InspectsOpened} card-reward={PhoneCardRewardChoice.TrackedForProof()} tap-guard={PhoneRewardTapGuard.TrackedForProof()} choice-confirm={PhoneChoiceConfirm.TrackedForProof()}";
 }

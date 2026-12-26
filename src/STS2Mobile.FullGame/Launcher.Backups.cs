@@ -16,7 +16,6 @@ namespace STS2Mobile.FullGame;
 /// </summary>
 public partial class Launcher
 {
-    private bool _onBackups;
     private bool _savePicking;
     private bool _saveImporting;
     private BackupsOrigin _backupsOrigin = BackupsOrigin.CloudSaves;
@@ -41,7 +40,7 @@ public partial class Launcher
 
     private bool BackupsBack()
     {
-        if (!_onBackups) return false;
+        if (_subScreen != SubScreen.Backups) return false;
         _view.SetNotice(null);
         if (_selectedBackup != null)
         {
@@ -49,7 +48,7 @@ public partial class Launcher
             _view.ShowBackups(_backupsList, ShareSheet.Available, FilesPicker.Available);
             return true;
         }
-        _onBackups = false;
+        _subScreen = SubScreen.None;
         if (_backupsOrigin == BackupsOrigin.CloudSaves) OpenCloudSavesAsync().FireAndForget("Cloud saves");
         else OpenToolsAsync().FireAndForget("Tools");
         return true;
@@ -62,11 +61,11 @@ public partial class Launcher
         string? account = TryAccountId();
         if (account == null)
         {
-            EnterSubScreen(onBackups: true);
+            EnterSubScreen(SubScreen.Backups);
             _selectedBackup = null;
-            if (!preserveNotice) _view.SetNotice(null);
+            if (!preserveNotice) _view.SetNotice(Notice.Failure("Backups unavailable", "Sign in to Steam to see your save backups."));
             _backupsList = [];
-            _view.ShowBackups(_backupsList, ShareSheet.Available, FilesPicker.Available);
+            _view.ShowBackups(null, ShareSheet.Available, FilesPicker.Available);
             return;
         }
         IReadOnlyList<SaveBackupEntry> backups;
@@ -82,12 +81,12 @@ public partial class Launcher
             failure = Notice.Failure("Backups unavailable", "Local save backups could not be listed (" + error.GetType().Name + ").");
         }
         if (generation != _screenGeneration || _gameStarted) return;
-        EnterSubScreen(onBackups: true);
+        EnterSubScreen(SubScreen.Backups);
         _selectedBackup = null;
         _backupsList = backups;
         if (failure != null) _view.SetNotice(failure);
         else if (!preserveNotice) _view.SetNotice(null);
-        _view.ShowBackups(_backupsList, ShareSheet.Available, FilesPicker.Available);
+        _view.ShowBackups(failure == null ? _backupsList : null, ShareSheet.Available, FilesPicker.Available);
     }
 
     private async Task CreateManualBackupAsync(CancellationToken attempt)
@@ -264,7 +263,7 @@ public partial class Launcher
         }
 
         string question = $"Restore \"{SaveBackupStore.DescribeKind(entry.Kind)}\" from {entry.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}?\n"
-            + "Your current saves are automatically backed up first so you can undo this at any time. Your device settings stay unchanged.";
+            + LauncherView.RestoreNote(entry);
         if (!await AskBackupConfirmAsync(question, "Restore backup", attempt))
         {
             _view.ShowBackupDetail(entry);
@@ -317,16 +316,6 @@ public partial class Launcher
         }
     }
 
-    private async Task<bool> AskBackupConfirmAsync(string question, string confirmLabel, CancellationToken attempt)
-    {
-        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Answered(bool first) => answer.TrySetResult(first);
-        _view.ChoiceMade += Answered;
-        try
-        {
-            _view.ShowChoice(question, confirmLabel, "Cancel", canGoBack: true, heading: "Save backups");
-            return await answer.Task.WaitAsync(attempt);
-        }
-        finally { _view.ChoiceMade -= Answered; }
-    }
+    private Task<bool> AskBackupConfirmAsync(string question, string confirmLabel, CancellationToken attempt) =>
+        _view.AskAsync(question, confirmLabel, "Cancel", canGoBack: true, heading: "Save backups", cancel: attempt);
 }

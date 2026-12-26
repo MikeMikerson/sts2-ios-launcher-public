@@ -4,8 +4,8 @@ using Godot;
 namespace STS2Mobile.GameHost;
 
 /// <summary>
-/// The desktop layout of one control (anchors, offsets, grow, scale, pivot, minimum size, size flags, visibility and
-/// spacing theme constants), captured before the first portrait edit so turning Portrait Mode off puts it back exactly.
+/// The desktop layout of one control (anchors, offsets, grow, scale, pivot, minimum size, size flags, clipping, visibility
+/// and spacing theme constants), captured before the first phone layout edit, so restoring the game's layout puts it back exactly.
 /// </summary>
 internal sealed class PortraitControlSnapshot
 {
@@ -18,15 +18,18 @@ internal sealed class PortraitControlSnapshot
     private readonly Vector2 _scale, _pivotOffset, _customMinimumSize;
     private readonly Control.SizeFlags _sizeFlagsHorizontal, _sizeFlagsVertical;
     private readonly Dictionary<string, (bool HasOverride, int Value)> _themeConstants = new();
+    private readonly bool _clipContents;
     private bool _visible;
 
     public bool CaptureVisible { get; private set; }
+    public bool ThemeOnly { get; set; }
     public float InitialOffsetLeft => _offsetLeft;
     public float InitialOffsetRight => _offsetRight;
     public float InitialOffsetTop => _offsetTop;
     public float InitialOffsetBottom => _offsetBottom;
     public Vector2 InitialScale => _scale;
     public Vector2 InitialCustomMinimumSize => _customMinimumSize;
+    public int InitialSeparation => _themeConstants["separation"].Value;
 
     public PortraitControlSnapshot(Control control, bool captureVisible)
     {
@@ -45,6 +48,7 @@ internal sealed class PortraitControlSnapshot
         _customMinimumSize = control.CustomMinimumSize;
         _sizeFlagsHorizontal = control.SizeFlagsHorizontal;
         _sizeFlagsVertical = control.SizeFlagsVertical;
+        _clipContents = control.ClipContents;
         CaptureVisible = captureVisible;
         _visible = control.Visible;
         foreach (string name in ThemeConstantNames)
@@ -62,6 +66,16 @@ internal sealed class PortraitControlSnapshot
 
     public void Restore(Control control)
     {
+        if (!ThemeOnly) RestoreLayout(control);
+        foreach ((string name, (bool has, int val)) in _themeConstants)
+        {
+            if (has) control.AddThemeConstantOverride(name, val);
+            else control.RemoveThemeConstantOverride(name);
+        }
+    }
+
+    private void RestoreLayout(Control control)
+    {
         control.AnchorLeft = _anchorLeft;
         control.AnchorTop = _anchorTop;
         control.AnchorRight = _anchorRight;
@@ -73,15 +87,11 @@ internal sealed class PortraitControlSnapshot
         control.GrowHorizontal = _growHorizontal;
         control.GrowVertical = _growVertical;
         control.Scale = _scale;
+        control.ClipContents = _clipContents;
         control.PivotOffset = _pivotOffset;
         control.CustomMinimumSize = _customMinimumSize;
         control.SizeFlagsHorizontal = _sizeFlagsHorizontal;
         control.SizeFlagsVertical = _sizeFlagsVertical;
         if (CaptureVisible) control.Visible = _visible;
-        foreach ((string name, (bool has, int val)) in _themeConstants)
-        {
-            if (has) control.AddThemeConstantOverride(name, val);
-            else control.RemoveThemeConstantOverride(name);
-        }
     }
 }

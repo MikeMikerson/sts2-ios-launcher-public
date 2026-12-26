@@ -25,6 +25,8 @@ STARTUP_ARGUMENTS = ["--log-file", "user://full-game-startup.log"]
 VERBOSE_VARIABLE = "STS2_FULL_GAME_VERBOSE"
 # The single icon image the asset catalog keeps; Xcode makes every smaller size from it.
 APP_ICON = "AppIcon-1024.png"
+ICON_SIDE = 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 UNUSED_PURPOSE_KEYS = ("NSCameraUsageDescription", "NSPhotoLibraryUsageDescription")
 MICROPHONE_KEY = "NSMicrophoneUsageDescription"
 MICROPHONE_PURPOSE = "Mods can use the microphone for voice chat with other players."
@@ -39,7 +41,7 @@ NATIVE_UNITS = {
     "orientation_guard.mm": ("B55555555555555555555555", "B66666666666666666666666", "sourcecode.cpp.objcpp"),
     "power_state.mm": ("B77777777777777777777777", "B88888888888888888888888", "sourcecode.cpp.objcpp"),
     "scene_lifecycle.mm": ("B99999999999999999999999", "BAAAAAAAAAAAAAAAAAAAAAAA", "sourcecode.cpp.objcpp"),
-    "steam_profile.mm": ("C1D2E3F40000000000000001", "C1D2E3F40000000000000002", "sourcecode.cpp.objcpp"),
+    "link_prompts.mm": ("C1D2E3F40000000000000001", "C1D2E3F40000000000000002", "sourcecode.cpp.objcpp"),
     "mod_import.mm": ("BBBBBBBBBBBBBBBBBBBBBBBB", "BCCCCCCCCCCCCCCCCCCCCCCC", "sourcecode.cpp.objcpp"),
     "game_files.mm": ("BDDDDDDDDDDDDDDDDDDDDDDD", "BEEEEEEEEEEEEEEEEEEEEEEE", "sourcecode.cpp.objcpp"),
     "setup_overlay.mm": ("BFFFFFFFFFFFFFFFFFFFFFFF", "C00000000000000000000000", "sourcecode.cpp.objcpp"),
@@ -51,8 +53,7 @@ NATIVE_UNITS = {
     "appearance.mm": ("CBBBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCCCC", "sourcecode.cpp.objcpp"),
 }
 PHASE_FILES = {"Sources": NATIVE_UNITS}
-# iOS 27 stops an app built with its SDK during launch unless it uses the scene life cycle. The class
-# is defined in native/scene_lifecycle.mm and moves the engine's window onto the scene.
+# The iOS 27 SDK requires the scene life cycle implemented in native/scene_lifecycle.mm.
 SCENE_DELEGATE_CLASS = "STS2SceneDelegate"
 EXPORT_PROFILE = "godot-4.5.1-ios-full-game-export-v10"
 TRANSFORMATIONS = [
@@ -102,7 +103,7 @@ def add_build_file(text: str, name: str, phase: str) -> str:
     return text
 
 
-def use_app_store_launch_packaging(text: str, properties: dict) -> str:
+def use_plain_launch_screen_and_opaque_icon(text: str, properties: dict) -> str:
     """A plain launch screen, and an asset-catalog icon without transparency (Apple refuses an icon with an alpha channel)."""
     text, launch_count = re.subn(
         r"^\s+[A-F0-9]+ /\* Launch Screen\.storyboard in Resources \*/,\n", "", text, flags=re.MULTILINE
@@ -142,6 +143,16 @@ def use_single_opaque_icon(icon_set: Path) -> None:
     )
 
 
+def use_local_icon(source: Path) -> None:
+    """The icon named in .local/signing.json, in place of the project's."""
+    if not source.is_file():
+        raise ValueError(f"The app icon named in .local/signing.json is missing: {source}")
+    data = source.read_bytes()
+    if len(data) < 24 or data[:8] != PNG_SIGNATURE or struct.unpack(">II", data[16:24]) != (ICON_SIDE, ICON_SIDE):
+        raise ValueError(f"The app icon must be a 1024 x 1024 PNG: {source}")
+    (EXPORT / "FullGame/Images.xcassets/AppIcon.appiconset" / APP_ICON).write_bytes(opaque_png(data))
+
+
 def unfilter_row(kind: int, line: bytearray, previous: bytearray, step: int) -> None:
     """Undo one PNG scanline filter in place (PNG specification, section 9)."""
     if kind == 0:
@@ -171,22 +182,35 @@ def opaque_png(data: bytes) -> bytes:
     """Return an 8-bit RGBA PNG composed over black as an 8-bit RGB PNG.
 
     Apple's tools refuse an app icon with an alpha channel. iOS already shows transparent icon
-    pixels as black, so the icon looks as it did on the phone before."""
-    if data[:8] != b"\x89PNG\r\n\x1a\n":
+    pixels as black, so the icon looks the same."""
+    if data[:8] != PNG_SIGNATURE:
         raise ValueError("The app icon is not a PNG")
     chunks, position = [], 8
     while position < len(data):
+        if position + 12 > len(data):
+            raise ValueError("Corrupt app icon PNG")
         length, kind = struct.unpack(">I4s", data[position : position + 8])
-        chunks.append((kind, data[position + 8 : position + 8 + length]))
-        position += 12 + length
+        end = position + 8 + length
+        if end + 4 > len(data):
+            raise ValueError("Corrupt app icon PNG")
+        chunks.append((kind, data[position + 8 : end]))
+        position = end + 4
+    if not chunks or chunks[0][0] != b"IHDR" or len(chunks[0][1]) != 13:
+        raise ValueError("Corrupt app icon PNG")
     width, height, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
-    if chunks[0][0] != b"IHDR" or (depth, interlace) != (8, 0) or color not in (2, 6):
+    if (depth, interlace) != (8, 0) or color not in (2, 6):
         raise ValueError("Unsupported app icon PNG: expected 8-bit RGB or RGBA without interlacing")
+    if not (0 < width <= ICON_SIDE and 0 < height <= ICON_SIDE):
+        raise ValueError(f"The app icon must be at most {ICON_SIDE} x {ICON_SIDE}")
     if color == 2:
         return data
-    raw = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
     stride = width * 4
-    if len(raw) != height * (stride + 1):
+    expected = height * (stride + 1)
+    try:
+        raw = zlib.decompressobj().decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"), expected + 1)
+    except zlib.error:
+        raise ValueError("Corrupt app icon PNG") from None
+    if len(raw) != expected:
         raise ValueError("Corrupt app icon PNG")
     previous, rows = bytearray(stride), bytearray()
     for row in range(height):
@@ -319,7 +343,7 @@ def prepare() -> None:
     if "sentry" in text.lower():
         raise ValueError("Sentry dependency in generated full-game project")
     properties["godot_cmdline"] = startup_arguments()
-    text = use_app_store_launch_packaging(text, properties)
+    text = use_plain_launch_screen_and_opaque_icon(text, properties)
     fill_purpose_strings(properties)
     adopt_scene_lifecycle(properties)
     accept_zip_documents(properties)
@@ -327,6 +351,8 @@ def prepare() -> None:
     text = add_host_files(text)
     settings = local_settings()
     text = configure_project(text, settings)
+    if "icon" in settings:
+        use_local_icon(ROOT / settings["icon"])
     project.write_text(text)
     info.write_bytes(plistlib.dumps(properties, sort_keys=False))
     profile = {

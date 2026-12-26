@@ -1,6 +1,7 @@
 namespace STS2Mobile.Platform;
 
-/// <summary>An imported mod as the Mods screen lists it. Preparation status describes this launch, never a promise of mod compatibility.</summary>
+/// <summary>An imported mod as the Mods screen lists it.</summary>
+/// <param name="Status">Its switch and preparation for this launch or the next start; a prepared mod can still fail in the game.</param>
 /// <param name="On">The mod's own switch: a mod that is off is neither woven nor published.</param>
 /// <param name="Issues">What would stop the game's loader from loading it, for a mod that is on.</param>
 /// <param name="LastStart">What the last start with mods did with it, when that start included it.</param>
@@ -15,7 +16,7 @@ public static class ModLibrary
 {
     /// <param name="enabled">The mods switch this launch was started with.</param>
     /// <param name="prepared">This launch's preparation included the mods.</param>
-    /// <param name="changed">Mods added, deleted or switched since this launch started: they change when the app opens again.</param>
+    /// <param name="changed">Mods added, deleted or switched since this launch's preparation: they change when the game next starts.</param>
     /// <param name="gameVersion">The installed game's version, for the mods' minimum game versions.</param>
     /// <param name="lastStart">What the last start with mods did with each mod.</param>
     /// <param name="offInGame">The mods the game's own list has off (<see cref="GameModList"/>).</param>
@@ -31,9 +32,9 @@ public static class ModLibrary
             bool on = selection.IsEnabled(item.Id), waiting = changed?.Contains(item.Id) == true;
             string status = (on, waiting) switch
             {
-                (false, true) => "Off when the app opens again",
+                (false, true) => "Off when the game next starts",
                 (false, false) => "Off",
-                (true, true) => "On when the app opens again",
+                (true, true) => "On when the game next starts",
                 _ => !enabled ? "Off for this launch" : prepared ? "Prepared for this launch" : "Waiting for preparation",
             };
             return new ModLibraryItem(item.Id, manifest.Name, status, On: on, HasCode: item.HasCode, Issues: issues[item.Id].ToArray(),

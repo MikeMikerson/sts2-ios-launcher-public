@@ -8,8 +8,8 @@ namespace STS2Mobile.FullGame;
 
 /// <summary>
 /// Tools screen (Unlock all, storage breakdown and shader cache reset, Save backups shortcut, and
-/// Share game log) and About screen (app identity, privacy summary, confirmation-gated Steam Store link,
-/// and third-party license table).
+/// Share game log) and About screen (app identity, privacy summary, links to the Steam Store and to the app's releases on
+/// GitHub, each opened after the player confirms, and third-party license table).
 /// </summary>
 public sealed partial class LauncherView
 {
@@ -24,6 +24,7 @@ public sealed partial class LauncherView
     public event Action? ClearShaderCacheRequested;
     public event Action? AboutRequested;
     public event Action? StorePageRequested;
+    public event Action? ReleasesPageRequested;
 
     private Control[] CreateToolsControls(VBoxContainer page, VBoxContainer actions)
     {
@@ -51,9 +52,8 @@ public sealed partial class LauncherView
         _dynamicButtons.Clear();
         ClearChildren(_toolsSection);
 
-        // Unlock all card
-        var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        card.AddThemeStyleboxOverride("panel", LauncherTheme.CardBox(padX: 34, padY: 30));
+        var unlockAllCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
+        unlockAllCard.AddThemeStyleboxOverride("panel", LauncherTheme.CardBox(padX: 34, padY: 30));
         var box = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", 16);
 
@@ -77,13 +77,12 @@ public sealed partial class LauncherView
         body.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         body.AddThemeConstantOverride("line_spacing", 8);
         box.AddChild(body);
-        card.AddChild(box);
-        _toolsSection.AddChild(card);
+        unlockAllCard.AddChild(box);
+        _toolsSection.AddChild(unlockAllCard);
 
-        // Storage breakdown and shader cache reset
         var used = storage ?? new StorageBreakdown(0, 0, 0, 0);
         var storageGroup = LauncherControls.Section("Storage", out var storageRows,
-            "Clearing the shader cache forces shaders to re-warm on the next launch without redownloading the game.");
+            "After the shader cache is cleared, the app prepares effects again when it is reopened. The game is not downloaded again.");
         (string Label, long Bytes)[] breakdown =
         [
             ("Game files", used.GameBytes),
@@ -100,7 +99,7 @@ public sealed partial class LauncherView
         var clearCacheRow = LauncherControls.MakeGroupedRow(
             ToolsScreen.ClearShaderCacheLabel,
             ToolsScreen.ClearShaderCacheLabel,
-            "Re-warms effects on next launch without redownloading the game",
+            "Prepares effects again at the next start, with no new download",
             used.ShaderCacheBytes > 0 ? AppStorage.FormatBytes(used.ShaderCacheBytes) : "Empty",
             used.ShaderCacheBytes > 0 ? LauncherTheme.InkSecondary : LauncherTheme.InkTertiary,
             LauncherIconKind.Refresh, LauncherTheme.NeutralWell, LauncherTheme.OnAccent,
@@ -110,7 +109,6 @@ public sealed partial class LauncherView
         _dynamicButtons.Add(clearCacheBtn);
         _toolsSection.AddChild(storageGroup);
 
-        // Save backups shortcut group
         var recovery = LauncherControls.Section("Recovery", out var recRows);
         var backupsRow = LauncherControls.MakeGroupedRow(
             BackupsButtonLabel,
@@ -125,7 +123,6 @@ public sealed partial class LauncherView
         _dynamicButtons.Add(backupsBtn);
         _toolsSection.AddChild(recovery);
 
-        // Diagnostics group (Share game log)
         var diagnostics = LauncherControls.Section("Diagnostics", out var diagRows);
         if (canShareLog)
         {
@@ -179,9 +176,8 @@ public sealed partial class LauncherView
         _dynamicButtons.Clear();
         ClearChildren(_aboutSection);
 
-        // App identity card
-        var idCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        idCard.AddThemeStyleboxOverride("panel", LauncherTheme.CardBox(padX: 34, padY: 30));
+        var appCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
+        appCard.AddThemeStyleboxOverride("panel", LauncherTheme.CardBox(padX: 34, padY: 30));
         var idBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         idBox.AddThemeConstantOverride("separation", 14);
         var top = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -190,7 +186,8 @@ public sealed partial class LauncherView
         appTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         top.AddChild(appTitle);
         if (version is { } known)
-            top.AddChild(LauncherControls.Pill($"v{known.Version} ({known.Build})", LauncherTheme.SurfaceElevated, LauncherTheme.InkSecondary));
+            top.AddChild(LauncherControls.Pill(known.Build == known.Version ? $"v{known.Version}" : $"v{known.Version} ({known.Build})",
+                LauncherTheme.SurfaceElevated, LauncherTheme.InkSecondary));
         idBox.AddChild(top);
         var fanNote = LauncherTheme.Text(
             "An unofficial fan project, not made or endorsed by Mega Crit. This app holds none of the game: it downloads Slay the Spire 2 from Steam after you sign in with an account that owns it.",
@@ -198,10 +195,9 @@ public sealed partial class LauncherView
         fanNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         fanNote.AddThemeConstantOverride("line_spacing", 8);
         idBox.AddChild(fanNote);
-        idCard.AddChild(idBox);
-        _aboutSection.AddChild(idCard);
+        appCard.AddChild(idBox);
+        _aboutSection.AddChild(appCard);
 
-        // Privacy & Network card
         var privacy = LauncherControls.Section("Privacy & network", out var privRows);
         var privPad = new MarginContainer();
         privPad.AddThemeConstantOverride("margin_left", 32);
@@ -209,7 +205,7 @@ public sealed partial class LauncherView
         privPad.AddThemeConstantOverride("margin_top", 24);
         privPad.AddThemeConstantOverride("margin_bottom", 24);
         var privText = LauncherTheme.Text(
-            $"Connects only to Steam and Steam Cloud storage, to Mega Crit for the game's own requests, and to relays you explicitly approve for mods. Sends no logs, screenshots or usage data. Your password goes only to Steam and is not stored; sign-in tokens stay in this {LauncherTheme.DeviceNoun()}'s Keychain.",
+            AboutScreen.Privacy(LauncherTheme.DeviceNoun()),
             LauncherTheme.Body, LauncherTheme.SmallSize, LauncherTheme.InkSecondary);
         privText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         privText.AddThemeConstantOverride("line_spacing", 8);
@@ -217,21 +213,30 @@ public sealed partial class LauncherView
         privRows.AddChild(privPad);
         _aboutSection.AddChild(privacy);
 
-        // Store link group
         var links = LauncherControls.Section("Links", out var linkRows);
         var storeRow = LauncherControls.MakeGroupedRow(
             AboutScreen.StoreLabel,
             AboutScreen.StoreLabel,
-            "Opens store.steampowered.com in Safari after confirmation",
+            "Opens store.steampowered.com in your browser after you confirm",
             null, null,
             LauncherIconKind.ExternalLink, LauncherTheme.Accent, LauncherTheme.OnAccent,
             disclosure: true, destructive: false,
             () => StorePageRequested?.Invoke(), out var storeBtn);
         linkRows.AddChild(storeRow);
         _dynamicButtons.Add(storeBtn);
+        linkRows.AddChild(LauncherControls.InsetDivider(134));
+        var releasesRow = LauncherControls.MakeGroupedRow(
+            AboutScreen.ReleasesLabel,
+            AboutScreen.ReleasesLabel,
+            "Newer versions and what changed. Opens github.com in your browser after you confirm",
+            null, null,
+            LauncherIconKind.ExternalLink, LauncherTheme.Accent, LauncherTheme.OnAccent,
+            disclosure: true, destructive: false,
+            () => ReleasesPageRequested?.Invoke(), out var releasesBtn);
+        linkRows.AddChild(releasesRow);
+        _dynamicButtons.Add(releasesBtn);
         _aboutSection.AddChild(links);
 
-        // Third-party notices table
         var licenses = LauncherControls.Section(AboutScreen.NoticesHeading, out var licRows, AboutScreen.NoticesFooter);
         for (int i = 0; i < AboutScreen.Notices.Count; i++)
         {

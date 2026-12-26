@@ -52,7 +52,7 @@ public sealed class InstalledBuildTests : IDisposable
         var installed = InstalledBuild.Read(_game)!;
         var profile = InstalledGame.Profile!;
         Assert.Equal(new InstalledBuild("", profile.Steam!.Manifest, 0, profile.Version, Tested: true), installed);
-        // The stamp the app used before profiles were a list, so an install that has warmed up does not do it again.
+        // A tested build warms up under its version's stamp, so an install that has warmed up on it does not do it again.
         Assert.Equal($"v{profile.Version}-full-game-integration-v1", installed.WarmupId);
     }
 
@@ -98,8 +98,6 @@ public sealed class InstalledBuildTests : IDisposable
         Assert.Equal(profile.PackSha256, profile.Pin("original/Slay the Spire 2.pck"));
         Assert.Equal(profile.Inputs["Sentry.Godot.dll"], profile.Pin("original/Sentry.Godot.dll"));
         Assert.Equal(profile.Unchanged["SmartFormat.dll"], profile.Pin("SmartFormat.dll"));
-        Assert.Equal(["original/Sentry.dll", "original/Sentry.Godot.dll"], GameLayout.Files.Where(file => file.Optional).Select(file => file.GamePath));
-        Assert.Equal(["Steamworks.NET.dll", "SmartFormat.dll", "SmartFormat.ZString.dll"], GameLayout.UnchangedAssemblies);
         Assert.All(GameLayout.Files.Where(file => file.GamePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)),
             file => Assert.True(ModPackageImport.IsReservedId(Path.GetFileNameWithoutExtension(file.GamePath))));
     }

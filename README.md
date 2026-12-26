@@ -29,9 +29,9 @@ To build it yourself (with no Mac, see [Install without a Mac](#install-without-
 - A Mac with Apple silicon (M1 or later) and about 20 GB free.
 - Xcode 27.2 (other versions are refused), opened once, with your Apple ID added in **Settings > Apple
   Accounts**. A free Apple ID works.
-- An iPhone and its cable, with about 5.5 GB free during setup and 2.5 GB after. Tested on an iPhone 11 Pro;
-  the build allows iOS 15 or later, but other models are untested. An iPad works too, so far checked only on
-  the simulator (see [iPad and LiveContainer](#ipad-and-livecontainer)).
+- An iPhone with iOS 15 or later and its cable, with about 5.5 GB free during setup and 2.5 GB after.
+  I've tested the app on an iPhone 11 Pro. I've also checked the layout on the iPhone SE (3rd generation),
+  18 Pro, both iPhone Duo screens and [iPad](#ipad-and-livecontainer) in the simulator.
 - A Steam account that owns Slay the Spire 2. The game does not need to be on the Mac.
 
 ## Install
@@ -116,42 +116,78 @@ fork's owner and name.
 
 Open **STS2 Mobile**. It walks you through signing in to Steam (password and Steam Guard code, or a QR code
 scanned with the Steam app), checks that you own the game, downloads it (about 1.2 GB), prepares it (about 2
-minutes) and warms up its effects (about 6 minutes, once). Keep the app open meanwhile; if it is interrupted
-it carries on where it stopped. When it asks, close the app and open it again.
+minutes) and warms up its effects (about 6 minutes). Keep the app open during setup. If setup is interrupted, open the app
+again to continue. When it asks, close the app and reopen it. If the saved effects are missing or incomplete,
+the app warms them up again without another download.
+
+When both versions are available, choose **Stable version** for the regular Steam release or
+**Beta version** to try changes still in testing. A save from one version may not open in the other.
 
 After that it opens on **Play**, which starts the game without connecting to Steam, so you can play offline:
 your ownership was already checked when you signed in and downloaded. Below it, **Settings** configures
 Appearance (`System`, `Light` or `Dark`), launch orientation (`Start in Landscape` or `Start in Portrait`),
-landscape screen fit (`Safe area` or `Full screen`), Battery saver, Render resolution, Lower FPS when idle, and
+landscape screen fit (`Safe area` or `Full screen`), In-game haptics, Battery saver, Render resolution, Lower FPS when idle, and
 Cool down when hot; **Game version** updates, switches or deletes the game; **Cloud saves** gets your saves
 from Steam Cloud, sends them there, or opens **Save backups**; **Steam account** changes the account or signs
 out; **Mods** manages mods; **Tools** shows a storage breakdown (game files, mods, save backups, and shader
-cache), offers **Clear shader cache** (re-warms effects on the next launch without redownloading the game),
+cache), offers **Clear shader cache** (effects are prepared again at the next start, with no new download),
 **Save backups** (manual backups, validated `.zip` save export/import via Files and the Share Sheet, and
 automatic backups made before Cloud Get, Cloud Send, branch switches, Unlock all, restores, and imports),
 **Share game log**, and **Unlock all** (the game's own `unlock all` command, applied when the game starts
-next, after a backup of your saves); and **About** shows the app's version, what it sends where, and the
-components it holds. None of them touch your saves without asking. After Unlock all, do not press Send under
-Cloud saves if you want to keep the progress you have on a computer.
+next, after a backup of your saves); and **About** shows the app's version, what it sends where, the
+components it holds, and a link to the app's releases on GitHub, where you can see whether a newer version
+is out. None of them touch your saves without asking. After Unlock all, do not press Send under Cloud saves
+if you want to keep the progress you have on a computer.
 
-## Playing in portrait
+If you have both **Standard saves** and **Modded saves**, choose which to send under **Cloud saves**.
+Both use the same save slots on Steam. **Get from Steam Cloud** updates both sets of profiles on
+your iPhone. It can replace your Modded profiles even when your Standard saves already match Steam.
 
-The game starts in landscape and plays as it does on a desktop, with a touch as the mouse. By default, landscape
-uses **Safe area** screen fit, adding black side bars beside the notch or Dynamic Island so nothing at the
-edges is clipped; you can switch live between **Safe area** and **Full screen** (edge-to-edge) in the game's
+## Touch controls
+
+The game starts in landscape, or upright when **Start in Portrait** is picked in launcher **Settings**. In either orientation, drag a hand card to play it in one motion, tap a card to
+raise it upright in place in the hand with its keyword tips (tap empty space or tap it again to lower it,
+or tap another card to switch), or long press to open full inspection with View Upgrades. In landscape the card
+follows your finger until the targeting arrow appears. Enemy damage stays visible over the arrow.
+If a description covers **End Turn**, tapping the text dismisses it.
+Touch controls give haptic feedback, which can be turned off under **Settings > Graphics** or launcher **Settings**.
+Tap a pile to see its cards and use Back
+to return to the fight. On the loot screen, tap an owned potion to read its effect. Tap outside the potion menu to dismiss it.
+In portrait, tap **Add a card to your deck** once to open the offer.
+When choosing cards from a grid, drag from a card to scroll or hold a card to inspect it. Back keeps your
+marked copies. In grids where you can mark several cards up to a fixed maximum, the prompt shows how many
+you have marked. Hold a card reward to inspect it and any cards it creates before deciding. **Skip** returns
+to the loot list. **Skip Rewards** leaves that list. For a card or relic choice, tap an item to select it.
+**Choose** takes the selection. When both actions are available, **Skip** is on the left and **Choose** is
+on the right. In the shop, tap a card to read its name and rules beside **Buy**. Tap another offer
+to compare. To purchase the selected item at the displayed price, tap **Buy** or tap the item again.
+
+Tap the room or boss icon to see its details. In Daily and Custom runs, tap a modifier to read what it does.
+In Blitz, the route is at the top of the screen. Tap a floor you've visited to see what happened there, or
+tap the last icon to see which boss you'll fight. The Blitz shop shows how many choices you have left.
+Tap an offer to read it, then tap **Choose** to take it.
+
+In landscape, your hand fans out along the bottom of the screen. Each card shows its cost, title, and art above
+the Home indicator, and a tap raises it whole to read its text. Deck and pile grids show five larger cards per row.
+The Ascension badge sits beside the character portrait. The potions sit beside your gold when there's room
+and below the bar when there isn't. If you have the run timer on, it's on the top bar in both orientations.
+Tap a relic below the bar to inspect it. The Top Bar, Potions, Relics, Energy, End Turn, and the
+Draw and Discard piles are sized for a phone, and hover tips keep clear of enemy intents. The Map Legend is a drawer
+that folds away, and map nodes have larger touch areas that do not overlap. The map shows as many floors as on a
+computer. Rewards, the Shop, deck and pile grids, Events, the Rest Site, Pause, Settings, Character Select, the Main
+Menu, Game Over, and tutorial tips are larger.
+
+Landscape uses **Full screen** screen fit by default, drawing edge to edge across the display; **Safe area** adds black
+side bars beside the notch or Dynamic Island so nothing at the edges sits near them. You can switch live between the two in the game's
 **Settings > Graphics** or in launcher **Settings**. To play with the iPhone upright, open the game's
 **Settings > Graphics** and turn on **Portrait Mode** (or pick **Start in Portrait** in launcher **Settings**);
 the game turns at once, also in the middle of a run, and turning it off goes back to landscape. **Set Portrait
 as Default**, shown while Portrait Mode is on, starts the game upright the next time.
 
-In portrait every screen is laid out for the narrow screen, with buttons and text sized for a finger:
-
-- Drag a card to play it. Tap or long press a card to read it and its tips.
-- Cards, relics and shop items are taken only after a confirm: tap one, then **Choose** (in the shop, tap it
-  again to buy), so a stray tap takes nothing.
-- A scroll that starts on a card scrolls.
-
-Portrait Mode changes nothing in landscape.
+In portrait, open the deck from the top bar to browse three cards per row. Swipe to scroll and tap a card
+to read its details. You can change the sort order and toggle **View Upgrades** while scrolled down.
+To aim an attack, drag toward an enemy. The card lifts a little above its spot in your hand and stays there
+while the arrow follows your finger. Release on the enemy to play it, or drag back to cancel.
 
 ## Every 7 days, with a free Apple ID
 
@@ -172,8 +208,7 @@ iPad, so treat iPad support as untested on hardware:
   a whole-number scale; 100% draws at full resolution.
 
 The app also runs inside [LiveContainer](https://github.com/LiveContainer/LiveContainer), checked with
-LiveContainer built from source on an iPad simulator. Builds before 2026-11-16 hung on a black screen, or took
-no touches on an iPad, after the first **Close the app**; install a newer build. Inside LiveContainer, iPadOS
+LiveContainer built from source on an iPad simulator. Inside LiveContainer, iPadOS
 can resize the app, so the app cannot turn the screen itself: hold the iPad sideways before starting the game,
 or it shows letterboxed in an upright window. The game, your saves and your sign-in there are kept in
 LiveContainer's own folder for the app, apart from an installed copy.
@@ -196,7 +231,7 @@ LiveContainer's own folder for the app, apart from an installed copy.
 ## Game versions
 
 The app supports the builds Steam's Stable and Beta serve now, and both are tested: v0.111.1 from Stable and
-v0.114.0 from the beta branch. A tested build's files are checked by hash and its patches are known to apply.
+v0.115.0 from the beta branch. A tested build's files are checked by hash and its patches are known to apply.
 The app holds one of them at a time; switching downloads the other. Any other build is still offered,
 marked untested: the app downloads its code first and checks that it can run it, then patches it on the iPhone
 in a tolerant mode. If the check fails, the game on your iPhone stays as it is. Older builds are not supported.
@@ -219,7 +254,7 @@ The app never updates the game by itself.
   `DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer ./setup.sh --install`.
 - **A tool download fails**: run the command again.
 - **A game version fails its compatibility check**: choose the other branch if Steam has one, or wait for an
-  update of this app. Nothing is downloaded or deleted.
+  update of this app. Only the version's code, about 10 MB, is downloaded to check it, and then deleted.
 - **Steam Guard**: use the code from the Steam app or Steam's email. The QR sign-in needs the Steam app on
   another device.
 
@@ -266,7 +301,7 @@ WSS on port 443 to named hosts, and refuses IP addresses, redirects, proxies, co
 
 - **Steam**: sign-in, the ownership check, the game download (from `steamcontent.com`), Steam Cloud, the Steam
   Workshop and lobbies.
-- **Steam Cloud's storage** (Valve's Steam user-content CDN and Amazon, Google, Microsoft and Alibaba clouds, at the address Steam gives for each file):
+- **Steam Cloud's storage** (Valve's Steam user-content CDN, Akamai, and Amazon, Google, Microsoft and Alibaba clouds, at the address Steam gives for each file):
   only when you press Get or Send. The client that uploads to it can only write, never read or delete. A
   Send may still remove a cloud file the iPhone no longer has (such as a finished run's save), through Steam's
   own cloud API over the signed-in connection, never through the storage hosts.
@@ -289,10 +324,11 @@ When the app prepares the game on your iPhone, it patches the game's code
 - LAN play's raw network sockets are refused.
 
 The app's own log (`Documents/full-game-startup.log`), the previous launch's log (`Documents/full-game-previous.log`),
-the last actual game launch's log (`Documents/full-game-last-game.log`), and GPU/stall diagnostics (`Documents/watch.log`)
-stay on the iPhone and are never sent anywhere automatically. When you choose, you can share the last game launch's log
-(including `watch.log` when present) through the iOS share sheet from **Tools > Share game log** or **Mods > Share game log**;
-the shared log includes your Steam account number (no password or sign-in token).
+the last actual game launch's log (`Documents/full-game-last-game.log`), the logs of the last three launches whose picture
+stopped (`Documents/full-game-picture-stopped.log`, then `.1.log` and `.2.log`), and GPU/stall diagnostics (`Documents/watch.log`) stay on the iPhone and
+are never sent anywhere automatically. When you choose, you can share the last game launch's log (including `watch.log`
+when present) through the iOS share sheet from **Tools > Share game log** or **Mods > Share game log**; the shared log
+includes your Steam account number (no password or sign-in token).
 
 ### Multiplayer
 
@@ -328,6 +364,12 @@ the shared log includes your Steam account number (no password or sign-in token)
   packs it brings, and the `Godot.NET.Sdk` MSBuild SDK. Of their files, only the Mono library and its hot
   reload component are checked, against hashes in `tools/dependencies.json`; the rest, such as the AOT
   compiler that makes the app's code, is not.
+- Also pinned by version only: the packages a project downloads without referencing them, which lock files do
+  not record. `Microsoft.NETCore.App.Ref` 9.0.20 and `Lib.Harmony.Ref` 2.4.2
+  (`src/STS2Mobile.GamePatcher/STS2Mobile.GamePatcher.csproj`) give the framework and Harmony metadata the app
+  embeds to prepare the game, and nothing checks their hashes. `Lib.Harmony` 2.4.2
+  (`tools/HarmonyEdit/HarmonyEdit.csproj`) is the Harmony the build edits into the app's copy; the edit checks its
+  `0Harmony.dll` against hashes in `tools/dependencies.json` first.
 - The repository and the built app hold no file from the game. The build ends by scanning the app for game
   files (`tools/scan_no_game_files.py`).
 

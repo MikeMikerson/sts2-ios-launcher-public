@@ -24,22 +24,23 @@ public static class ModPackageImport
         var text = new StringBuilder();
         foreach (var (id, _) in mods)
             if (added.TryGetValue(id, out var news) && news.Length > 0)
-                text.Append($"The update of {id} from {source} now {Join(news)}, which the copy on this iPhone did not. ");
+                text.Append($"The update of {id} from {source} now {Join(news)}, which the installed copy did not. ");
         text.Append($"{Join([.. mods.Select(mod => mod.Id)])} {(one ? "contains" : "contain")} code. A code mod runs inside "
             + "the app with the same access the app has, as code mods do on a desktop.");
         foreach (var (id, reach) in mods)
         {
             string[] reached = [.. ReachText.Where(item => reach.HasFlag(item.Reach)).Select(item => item.Text)];
-            if (reached.Length > 0) text.Append($" {(one ? "Its" : id + "'s")} code {Join(reached)}.");
-            if (reach.HasFlag(ModCodeReach.TooLarge)) text.Append($" Part of {(one ? "its" : id + "'s")} code is too large to check.");
+            foreach (string action in reached)
+                text.Append($"\n{(one ? "Its" : id + "'s")} code {action}.");
+            if (reach.HasFlag(ModCodeReach.TooLarge)) text.Append($"\nPart of {(one ? "its" : id + "'s")} code is too large to check.");
         }
         if (mods.Any(mod => mod.Reach.HasFlag(ModCodeReach.Network)))
-            text.Append(" The app turns away a mod's connections to sites other than Steam and Mega Crit, but it cannot stop code written to get around that.");
-        text.Append(" Playing with code mods needs your Steam sign-in behind Face ID or the passcode, and the app asks for it only when you press Play "
-            + "with Steam multiplayer on. Any Face ID or passcode prompt after the game has started can only come from a mod: cancel it. A code mod that has "
-            + "run can change the app's copy of the game, so it can keep running after you turn it off or delete it, also without code mods on: "
-            + "only deleting the app removes it for certain.");
-        return text.Append($" Only add {(one ? "it" : "them")} if you trust where {(one ? "it" : "they")} came from.").ToString();
+            text.Append("\n\nThe app turns away a mod's connections to sites other than Steam and Mega Crit, but it cannot stop code written to get around that.");
+        text.Append("\n\nPlaying with code mods needs your Steam sign-in behind Face ID or the passcode. The app asks for it only when you press Play "
+            + "with Steam multiplayer on.\nCancel any Face ID or passcode prompt after the game starts. It can only come from a mod."
+            + "\n\nA code mod can change the app's copy of the game and keep running after you turn it off or delete it, even with code mods off. "
+            + "Only deleting the app removes it for certain.");
+        return text.Append($"\nOnly add {(one ? "it" : "them")} if you trust where {(one ? "it" : "they")} came from.").ToString();
     }
 
     internal static readonly (ModCodeReach Reach, string Text)[] ReachText = [
@@ -251,12 +252,12 @@ public static class ModPackageImport
             // A pack is read only once staged, so a mod whose pack holds a script is asked about here; one with a DLL was asked first.
             if (scripted.Count > 0)
                 return CodeQuestion(scripted);
+            Publish(placements);
             foreach (var placement in placements)
                 if (placement.Decision != null) permissions.Write(placement.Mod.Id, placement.Decision);
-            Publish(placements);
             string[] ids = [.. placements.Select(placement => placement.Mod.Id)];
             return new(ModImportStatus.Installed, ids, (ids.Length == 1
-                ? $"{ids[0]} was added. It is prepared when the app opens again." : $"{Join(ids)} were added. They are prepared when the app opens again.")
+                ? $"{ids[0]} was added. It is prepared when the game next starts." : $"{Join(ids)} were added. They are prepared when the game next starts.")
                 + (omitted > 0 ? $" Removed {omitted} known export-only files from {(ids.Length == 1 ? "its prepared pack" : "their prepared packs")}." : ""));
         }
         finally
@@ -314,7 +315,8 @@ public static class ModPackageImport
         foreach (string file in Directory.EnumerateFiles(installed, "*", SearchOption.AllDirectories))
         {
             string relative = Path.GetRelativePath(installed, file);
-            if (!Path.GetExtension(file).Equals(".cfg", StringComparison.OrdinalIgnoreCase) || relative == replacedRelayConfig) continue;
+            if (!Path.GetExtension(file).Equals(".cfg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(relative, replacedRelayConfig, StringComparison.OrdinalIgnoreCase)) continue;
             string destination = Path.Combine(incoming, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination, overwrite: true);
