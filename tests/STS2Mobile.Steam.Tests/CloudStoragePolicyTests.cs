@@ -17,6 +17,7 @@ public class CloudStoragePolicyTests
         "https://steamcloud-sgp.oss-accelerate.aliyuncs.com/2868840/abc?Signature=secret",
         "https://steamcloud-hkg.oss-accelerate.aliyuncs.com/a",
         "https://steamusercontent-a.akamaihd.net/ugc/a",
+        "https://cdn.steamusercontent.com/a",
         "https://STEAMCLOUD-SGP.oss-accelerate.aliyuncs.com/a",
     ];
 
@@ -29,6 +30,17 @@ public class CloudStoragePolicyTests
     [MemberData(nameof(CloudStorageAddresses))]
     public void GeneralPolicyStillRefusesSteamCloudStorage(string address) =>
         Assert.False(SteamNetworkPolicy.IsAllowed(new Uri(address)));
+
+    [Fact]
+    public void OtherHostsRequireOptInAndStillRequireHttps()
+    {
+        Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri("https://other.example.com/a")));
+        Assert.True(SteamNetworkPolicy.IsCloudStorage(new Uri("https://other.example.com/a"), allowOtherHosts: true));
+        Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri("http://other.example.com/a"), allowOtherHosts: true));
+        Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri("https://other.example.com:8443/a"), allowOtherHosts: true));
+        Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri("https://127.0.0.1/a"), allowOtherHosts: true));
+        Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri("https://cdn.steamusercontent.com.attacker.test/a")));
+    }
 
     [Theory]
     [InlineData("http://steamcloud-us-west3.s3.dualstack.us-west-2.amazonaws.com/a")]

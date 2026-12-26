@@ -12,10 +12,13 @@ namespace STS2Mobile.FullGame;
 /// </summary>
 public partial class Launcher
 {
+    private volatile bool _allowOtherCloudHosts;
     private static string GraphicsSettingsPath => ProjectSettings.GlobalizePath("user://" + PhoneGraphicsSettings.FileName);
 
     private void WireSettings()
     {
+        _allowOtherCloudHosts = CloudStorageSettings.Read(LauncherFolder);
+        _view.CloudHostAllowlistToggled += ToggleCloudHostAllowlist;
         _view.SettingsRequested += () => ShowSettings();
         _view.AppearanceSelected += SetAppearance;
         _view.StartInPortraitSelected += startInPortrait => UpdateGraphics(s => SettingsScreen.WithStartInPortrait(s, startInPortrait));
@@ -33,7 +36,25 @@ public partial class Launcher
         LauncherAppearanceMode appearance = LauncherTheme.SavedMode;
         PhoneGraphicsSettings graphics = PhoneGraphicsSettings.Load(GraphicsSettingsPath);
         double appliedFactor = DevicePower.RenderScale();
-        _view.ShowSettings(appearance, graphics, appliedFactor, preserveScroll);
+        _view.ShowSettings(appearance, graphics, appliedFactor, preserveScroll, !_allowOtherCloudHosts);
+    }
+
+    private void ToggleCloudHostAllowlist()
+    {
+        int scroll = _view.ScrollPosition;
+        try
+        {
+            bool next = !_allowOtherCloudHosts;
+            CloudStorageSettings.Write(LauncherFolder, next);
+            _allowOtherCloudHosts = next;
+            _view.SetNotice(null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            GD.PushError("Cloud storage setting was not saved: " + error.Message);
+            _view.SetNotice(Notice.Failure("Settings unchanged", "The setting could not be saved. Try again."));
+        }
+        ShowSettings(preserveScroll: scroll);
     }
 
     private void SetAppearance(LauncherAppearanceMode mode)
