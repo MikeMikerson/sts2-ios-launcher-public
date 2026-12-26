@@ -149,5 +149,7 @@ public sealed class LauncherUiTests
         Assert.Contains("Haptics On", SettingsScreen.Summary(LauncherAppearanceMode.System, PhoneGraphicsSettings.Default));
         Assert.Contains("Safe area", SettingsScreen.Summary(LauncherAppearanceMode.Dark, startPortrait with { ScreenFit = ScreenFit.SafeArea }));
         Assert.Contains("Haptics Off", SettingsScreen.Summary(LauncherAppearanceMode.Dark, startPortrait with { HapticsEnabled = false }));
+        Assert.Contains("Sound in silent mode Off", SettingsScreen.Summary(LauncherAppearanceMode.System, PhoneGraphicsSettings.Default));
+        Assert.Contains("Sound in silent mode On", SettingsScreen.Summary(LauncherAppearanceMode.Dark, startPortrait with { SoundInSilentMode = true }));
     }
 }

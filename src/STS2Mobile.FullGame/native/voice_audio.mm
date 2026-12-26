@@ -1,8 +1,9 @@
-// Voice chat on the iPhone: the microphone, and the teammates' voices coming out.
+// Voice chat on the iPhone: the microphone, and the teammates' voices coming out. It also holds the choice to hear the
+// game in silent mode, since both change the app's one audio session.
 //
 // The managed side (STS2Mobile.Platform/VoiceAudio.cs, used by STS2Mobile.Platform/PhoneVoiceDevice.cs)
-// looks the sts2_voice_* functions up in the app by name. Nothing here runs until the player turns their mic on or a
-// teammate speaks; the game's own sound (FMOD) is never touched.
+// looks the sts2_voice_* functions up in the app by name. The voice engine does not run until the player turns their mic
+// on or a teammate speaks, and it never touches the game's own sound (FMOD).
 //
 // - Playing: one AVAudioEngine whose source node plays 16 kHz mono voice from a ring buffer that the
 //   game thread fills. The engine's mixer resamples it for the output.
@@ -329,6 +330,23 @@ void RestoreSession() {
 	gSessionSaved = false;
 }
 
+// Playback is heard in silent mode, and the ambient category the engine starts with is not. Both mix, so the player's own
+// music keeps going. While the mic is on it holds the session, so the choice waits in what RestoreSession puts back.
+void ApplySoundInSilentMode(bool enabled) {
+	NSString *category = enabled ? AVAudioSessionCategoryPlayback : AVAudioSessionCategoryAmbient;
+	if (gSessionSaved) {
+		gSavedCategory = category;
+		gSavedOptions = AVAudioSessionCategoryOptionMixWithOthers;
+		return;
+	}
+	AVAudioSession *session = [AVAudioSession sharedInstance];
+	NSError *error = nil;
+	if (![session.category isEqualToString:category] &&
+			![session setCategory:category withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error]) {
+		NSLog(@"Sound in silent mode was not changed: %@", error.localizedDescription);
+	}
+}
+
 // One pass on the queue: brings the engine in line with what the game thread wants, then says what runs.
 void Reconcile() {
 	CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
@@ -492,13 +510,19 @@ extern "C" __attribute__((visibility("default"))) const char *sts2_voice_last_er
 	return gErrorForGame;
 }
 
+extern "C" __attribute__((visibility("default"))) void sts2_audio_sound_in_silent_mode(int enabled) {
+	dispatch_async(Queue(), ^{
+		ApplySoundInSilentMode(enabled != 0);
+	});
+}
+
 // Holding the functions here keeps the linker from removing them: nothing in the app calls them
 // directly, the managed host finds them by name.
 static void *volatile gExports[] = {
 	(void *)&sts2_voice_capture_state, (void *)&sts2_voice_request_permission, (void *)&sts2_voice_start_capture,
 	(void *)&sts2_voice_stop_capture, (void *)&sts2_voice_capture_status, (void *)&sts2_voice_read,
 	(void *)&sts2_voice_queued, (void *)&sts2_voice_play, (void *)&sts2_voice_stop_output, (void *)&sts2_voice_route,
-	(void *)&sts2_voice_last_error
+	(void *)&sts2_voice_last_error, (void *)&sts2_audio_sound_in_silent_mode
 };
 
 __attribute__((constructor)) static void STS2KeepVoiceExports(void) {
