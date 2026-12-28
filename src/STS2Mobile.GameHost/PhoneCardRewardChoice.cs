@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
+using STS2Mobile.Platform;
 using MegaCrit.Sts2.Core.Nodes;
 
 namespace STS2Mobile.GameHost;
@@ -182,8 +183,17 @@ internal sealed class PhoneCardRewardChoice
 
     private void Step(Control screen, ScreenState state)
     {
-        EnsureChooseButton(screen, state);
+        // Keep touch callbacks wired for the very first finger tap after a click.
         WireCardPresses(screen);
+        if (DevicePointer.TrackpadActive)
+        {
+            if (state.Selected >= 0) ClearSelection(state);
+            state.AllowMouseHover = true;
+            state.PressSeen = state.TipPressed = false;
+            PhoneChooseButton.Hide(state.Choose);
+            return;
+        }
+        EnsureChooseButton(screen, state);
         bool pressed = state.PressSeen;
         state.PressSeen = false;
         bool awaiting = AwaitingChoice(screen);
@@ -341,7 +351,7 @@ internal sealed class PhoneCardRewardChoice
 
     private void OnChoosePressed(ulong screenId)
     {
-        if (!_screens.TryGetValue(screenId, out ScreenState? state) || state.Selected < 0) return;
+        if (DevicePointer.TrackpadActive || !_screens.TryGetValue(screenId, out ScreenState? state) || state.Selected < 0) return;
         if (GodotObject.InstanceFromId(screenId) is not Control screen || !AwaitingChoice(screen)) return;
         if (GodotObject.InstanceFromId(state.SelectedHolder) is not Control holder || holder.IsQueuedForDeletion() ||
             IndexOfHolder(screen, state.SelectedHolder) != state.Selected) return;
@@ -359,7 +369,12 @@ internal sealed class PhoneCardRewardChoice
 
     private void EnsureChooseButton(Control screen, ScreenState state)
     {
-        if (state.Choose != null && GodotObject.IsInstanceValid(state.Choose)) return;
+        if (DevicePointer.TrackpadActive) return;
+        if (state.Choose != null && GodotObject.IsInstanceValid(state.Choose))
+        {
+            if (!state.Choose.Visible) state.Choose.Visible = true;
+            return;
+        }
         if (screen.GetNodeOrNull<Control>("UI/RewardAlternatives") is not { } alternatives) return;
         ulong screenId = screen.GetInstanceId();
         if (PhoneChooseButton.Add(alternatives, () => OnChoosePressed(screenId)) is not { } choose) return;

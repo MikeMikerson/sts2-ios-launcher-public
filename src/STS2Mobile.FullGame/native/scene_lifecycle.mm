@@ -23,6 +23,8 @@ static void STS2SyncRenderScale(UIWindow *window) {
 	}
 }
 
+extern "C" void STS2InstallPadPointer(UIView *view);
+extern "C" void STS2ResetPadPointer(void);
 extern "C" void STS2FitWindowForSafeEdges(UIWindow *window);
 
 // Calls an optional UIApplicationDelegate method that takes the application, if the delegate has it.
@@ -83,6 +85,7 @@ static UIWindow *STS2ConnectWindow(UIWindowScene *scene, id<UIApplicationDelegat
 	[window makeKeyAndVisible];
 	self.window = window;
 	STS2SyncRenderScale(window);
+	STS2InstallPadPointer(window.rootViewController.view);
 	// A .zip opened in the app while it was not running.
 	for (UIOpenURLContext *context in connectionOptions.URLContexts) {
 		sts2_mod_import_receive(context.URL);
@@ -103,6 +106,7 @@ static UIWindow *STS2ConnectWindow(UIWindowScene *scene, id<UIApplicationDelegat
 	CGRect bounds = windowScene.effectiveGeometry.coordinateSpace.bounds;
 	if (!CGRectIsEmpty(bounds) && !CGRectEqualToRect(window.frame, bounds)) {
 		// Godot resizes its rendering layer and viewport when its view lays out at the new size.
+		STS2ResetPadPointer();
 		window.frame = bounds;
 	}
 	STS2FitWindowForSafeEdges(window);
@@ -120,6 +124,7 @@ static UIWindow *STS2ConnectWindow(UIWindowScene *scene, id<UIApplicationDelegat
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene {
+	STS2ResetPadPointer();
 	STS2ForwardToAppDelegate(@selector(applicationWillResignActive:));
 }
 

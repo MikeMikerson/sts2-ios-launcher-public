@@ -45,6 +45,13 @@ internal static class PhoneChooseButton
         return choose;
     }
 
+    internal static void Hide(Control? choose)
+    {
+        if (choose == null || !GodotObject.IsInstanceValid(choose) || !choose.Visible) return;
+        SetEnabled(choose, false);
+        choose.Visible = false;
+    }
+
     /// <summary>Enables Choose at full brightness, or disables and dims it, when it is not that way already.</summary>
     public static void SetEnabled(Control choose, bool on)
     {

@@ -1,0 +1,12 @@
+config_version=5
+[application]
+config/name="InputTest"
+run/main_scene="res://Test.tscn"
+config/features=PackedStringArray("4.5", "C#")
+[display]
+window/size/viewport_width=1024
+window/size/viewport_height=768
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+[dotnet]
+project/assembly_name="InputTest"

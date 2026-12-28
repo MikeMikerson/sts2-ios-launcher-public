@@ -50,6 +50,7 @@ NATIVE_UNITS = {
     "app_version.mm": ("C55555555555555555555555", "C66666666666666666666666", "sourcecode.cpp.objcpp"),
     "haptics.mm": ("C77777777777777777777777", "C88888888888888888888888", "sourcecode.cpp.objcpp"),
     "file_share.mm": ("C99999999999999999999999", "CAAAAAAAAAAAAAAAAAAAAAAA", "sourcecode.cpp.objcpp"),
+    "ipad_pointer.mm": ("D1B1A0000000000000000001", "D1B1A0000000000000000002", "sourcecode.cpp.objcpp"),
     "appearance.mm": ("CBBBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCCCC", "sourcecode.cpp.objcpp"),
 }
 PHASE_FILES = {"Sources": NATIVE_UNITS}
@@ -346,6 +347,7 @@ def prepare() -> None:
     text = use_plain_launch_screen_and_opaque_icon(text, properties)
     fill_purpose_strings(properties)
     adopt_scene_lifecycle(properties)
+    properties["UIApplicationSupportsIndirectInputEvents"] = True
     accept_zip_documents(properties)
     text = keep_exported_symbols(text)
     text = add_host_files(text)

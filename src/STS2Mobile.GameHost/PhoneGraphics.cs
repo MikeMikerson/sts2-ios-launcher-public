@@ -184,7 +184,7 @@ public sealed partial class PhoneGraphics : Node
             else _touches.Remove(touch.Index);
             _lastTouch = Now();
         }
-        else if (input is InputEventScreenDrag) _lastTouch = Now();
+        else if (input is InputEventScreenDrag or InputEventMouseButton or InputEventMouseMotion) _lastTouch = Now();
     }
 
     private void OnNodeAdded(Node node)

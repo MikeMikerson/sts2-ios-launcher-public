@@ -61,6 +61,8 @@ internal sealed class PhoneChoiceConfirm
         public float LoweredY;
         public Control? TreasureProceed;
         public bool MovedSkip;
+        public bool ForcedConfirm;
+        public bool? GridUsesTrackpad;
         public bool PressSeen;
     }
 
@@ -172,6 +174,7 @@ internal sealed class PhoneChoiceConfirm
                 _screens[id] = state;
                 node.TreeExiting += () =>
                 {
+                    if (state.ForcedConfirm) SetGridConfirmation(node, state, false);
                     ClearSelection(state);
                     if (node is Control exitingScreen && state.Kind != Kind.Grid)
                     {
@@ -180,7 +183,7 @@ internal sealed class PhoneChoiceConfirm
                     }
                     _screens.Remove(id);
                 };
-                if (k == Kind.Grid) RequireConfirm(node);
+                if (k == Kind.Grid) SyncGridConfirmation(node, state);
                 else if (k != Kind.Treasure && node is Control screen) PrepareSkip(screen, state);
             }
             else if (_merchantSlotType != null && _merchantSlotType.IsInstanceOfType(node))
@@ -198,6 +201,20 @@ internal sealed class PhoneChoiceConfirm
     /// <summary>Every press, before the game's controls see it: a shop press that lands on no slot or Buy button lets the selection go.</summary>
     public void OnWindowInput(InputEvent input)
     {
+        // The desktop click belongs to the game's normal press/release handlers.
+        // Update grids before the first click or tap, even if no hover preceded it.
+        if (!_failed && input is InputEventMouseButton { Pressed: true })
+        {
+            try
+            {
+                if (DevicePointer.TrackpadActive && _selectedSlot != 0) ClearSlot();
+                foreach ((ulong id, ScreenState state) in _screens)
+                    if (state.Kind == Kind.Grid && GodotObject.InstanceFromId(id) is Control grid)
+                        SyncGridConfirmation(grid, state);
+            }
+            catch (Exception error) { Fail(error); }
+        }
+        if (DevicePointer.TrackpadActive) return;
         Vector2? windowPos = input switch
         {
             InputEventScreenTouch { Pressed: true } touch => touch.Position,
@@ -222,7 +239,7 @@ internal sealed class PhoneChoiceConfirm
         if (_failed) return;
         try
         {
-            if (_pressSeen && !_slotPressed) ClearSlot();
+            if ((DevicePointer.TrackpadActive && _selectedSlot != 0) || (_pressSeen && !_slotPressed)) ClearSlot();
             _pressSeen = _slotPressed = false;
             if (_selectedSlot != 0)
             {
@@ -246,7 +263,11 @@ internal sealed class PhoneChoiceConfirm
                     continue;
                 }
                 if (!screen.IsInsideTree()) continue;
-                if (state.Kind == Kind.Grid) WireGrid(screen);
+                if (state.Kind == Kind.Grid)
+                {
+                    SyncGridConfirmation(screen, state);
+                    WireGrid(screen);
+                }
                 else StepRow(screen, state);
             }
             if (dead != null) foreach (ulong id in dead) _screens.Remove(id);
@@ -286,6 +307,14 @@ internal sealed class PhoneChoiceConfirm
             if (press.Connect("MousePressed", onPressed) != Error.Ok) continue;
             _wired[pressId] = onPressed;
             press.Connect(Node.SignalName.TreeExiting, Callable.From(() => UnwireItem(pressId, itemId)), (uint)GodotObject.ConnectFlags.OneShot);
+        }
+        if (DevicePointer.TrackpadActive)
+        {
+            if (state.Selected != 0) ClearSelection(state);
+            state.Placed = false;
+            PhoneChooseButton.Hide(state.Choose);
+            if (!state.Taken) PlaceSkipAlone(screen, state);
+            return;
         }
         bool ready = state.Kind != Kind.ChooseCard || IsChooseCardReady(screen);
         if (state.Selected != 0 && (!ready || !items.Any(i => i.GetInstanceId() == state.Selected && IsItemSelectable(state.Kind, i))))
@@ -402,7 +431,7 @@ internal sealed class PhoneChoiceConfirm
 
     private void OnChoosePressed(ulong screenId)
     {
-        if (!_screens.TryGetValue(screenId, out ScreenState? state) || state.Taken) return;
+        if (DevicePointer.TrackpadActive || !_screens.TryGetValue(screenId, out ScreenState? state) || state.Taken) return;
         if (GodotObject.InstanceFromId(screenId) is not Control screen || !GodotObject.IsInstanceValid(screen)) return;
         if (state.Kind == Kind.ChooseCard && !IsChooseCardReady(screen)) return;
         if (GodotObject.InstanceFromId(state.Selected) is not Control item || !GodotObject.IsInstanceValid(item)) return;
@@ -472,7 +501,7 @@ internal sealed class PhoneChoiceConfirm
     {
         if (screen.GetNodeOrNull<Control>("SkipButton") is not { } skip) return;
         state.Home = new Vector2((skip.OffsetLeft + skip.OffsetRight) / 2f, (skip.OffsetTop + skip.OffsetBottom) / 2f);
-        if (screen.IsNodeReady()) return;
+        if (screen.IsNodeReady() || DevicePointer.TrackpadActive) return;
         (Vector2 Centre, float Width)? row = SafeAreaCanvas.IsPortrait
             ? PortraitOverlayLayout.ChoiceButtonRow(screen)
             : LandscapeOverlayLayout.ChoiceButtonRow(screen);
@@ -501,6 +530,26 @@ internal sealed class PhoneChoiceConfirm
         button.OffsetTop = top;
         button.OffsetRight = left + size.X;
         button.OffsetBottom = top + size.Y;
+    }
+
+    private static void PlaceSkipAlone(Control screen, ScreenState state)
+    {
+        if (state.Kind == Kind.Treasure)
+        {
+            if (state.TreasureProceed is not { } proceed || !GodotObject.IsInstanceValid(proceed) ||
+                proceed.GetType().GetProperty("IsSkip")?.GetValue(proceed) is not true ||
+                !PhoneChooseButton.IsEnabled(proceed)) return;
+            Rect2 safe = SafeCanvas(proceed);
+            Vector2 size = proceed.GetGlobalRect().Size;
+            proceed.GlobalPosition = new Vector2(safe.GetCenter().X - size.X / 2f, safe.End.Y - size.Y - HomeBarMargin);
+            state.MovedSkip = true;
+            return;
+        }
+        if (screen.GetNodeOrNull<Control>("SkipButton") is not { Visible: true } skip) return;
+        if (skip.GetType().GetField("_animInTween", InstAll)?.GetValue(skip) is Tween tween && tween.IsValid() && tween.IsRunning()) return;
+        Vector2 centre = (SafeAreaCanvas.IsPortrait ? PortraitOverlayLayout.ChoiceButtonRow(screen)
+            : LandscapeOverlayLayout.ChoiceButtonRow(screen))?.Centre ?? state.Home;
+        CentreAt(skip, centre, ButtonSize(skip));
     }
 
     /// <summary>
@@ -635,16 +684,24 @@ internal sealed class PhoneChoiceConfirm
         PhoneChooseButton.SetEnabled(choose, state.Selected != 0);
     }
 
-    /// <summary>The grid waits for its own confirm button rather than closing as soon as enough cards are picked.</summary>
-    private static void RequireConfirm(Node screen)
+    // Restore only a confirmation added here. Some desktop choices require one themselves.
+    private static void SyncGridConfirmation(Node screen, ScreenState state)
     {
+        if (state.GridUsesTrackpad == DevicePointer.TrackpadActive) return;
+        SetGridConfirmation(screen, state, !DevicePointer.TrackpadActive);
+        state.GridUsesTrackpad = DevicePointer.TrackpadActive;
+    }
+
+    private static void SetGridConfirmation(Node screen, ScreenState state, bool require)
+    {
+        if (require == state.ForcedConfirm) return;
         FieldInfo? prefsField = screen.GetType().GetField("_prefs", InstAll);
         if (prefsField?.GetValue(screen) is not { } prefs) return;
         PropertyInfo? manual = prefs.GetType().GetProperty("RequireManualConfirmation", InstAll);
-        if (manual == null || manual.GetValue(prefs) is true) return;
-        manual.SetValue(prefs, true);
+        if (manual == null || (require && manual.GetValue(prefs) is true)) return;
+        manual.SetValue(prefs, require);
         prefsField.SetValue(screen, prefs);
-        GD.Print($"Phone choice confirm: {screen.GetType().Name} waits for its confirm button.");
+        state.ForcedConfirm = require;
     }
 
     private void WireGrid(Control screen)
@@ -673,7 +730,7 @@ internal sealed class PhoneChoiceConfirm
     /// </summary>
     private void OnGridHolderPressed(ulong screenId, Control holder)
     {
-        if (_failed || GodotObject.InstanceFromId(screenId) is not Control screen || !GodotObject.IsInstanceValid(screen)) return;
+        if (_failed || DevicePointer.TrackpadActive || GodotObject.InstanceFromId(screenId) is not Control screen || !GodotObject.IsInstanceValid(screen)) return;
         try
         {
             Type type = screen.GetType();
@@ -747,7 +804,10 @@ internal sealed class PhoneChoiceConfirm
         if (GodotObject.InstanceFromId(_selectedSlot) is Control slot && GodotObject.IsInstanceValid(slot))
             PhoneTouchStyle.RemoveOutline(slot.GetNodeOrNull<Control>("%Hitbox"));
         if (_shopBuyButton is { } buy && GodotObject.IsInstanceValid(buy))
+        {
+            buy.Visible = false;
             buy.QueueFree();
+        }
         ClearShopDetail();
         _shopBuyButton = null;
         _shopBuySlotId = 0;
@@ -970,6 +1030,7 @@ internal sealed class PhoneChoiceConfirm
 
     private void OnShopBuyButtonPressed()
     {
+        if (DevicePointer.TrackpadActive) return;
         if (_failed) return;
         ulong slotId = _shopBuySlotId;
         if (slotId == 0 || GodotObject.InstanceFromId(slotId) is not Control slot || !GodotObject.IsInstanceValid(slot) ||

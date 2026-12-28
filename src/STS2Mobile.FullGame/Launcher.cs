@@ -72,6 +72,7 @@ public partial class Launcher : Control
     {
         SessionStats.Mark("launcher-ready");
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new SessionStats());
+        if (DevicePointer.Available) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PadPointer());
         LauncherOrientation.UsePortrait(GetWindow());
         LauncherTheme.SyncAppearance(LauncherFolder);
         GD.Print($"Appearance: {LauncherAppearance.Label(LauncherTheme.ActiveMode)} ({(LauncherTheme.IsDark ? "dark" : "light")}).");

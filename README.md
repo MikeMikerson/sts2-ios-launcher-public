@@ -198,6 +198,14 @@ iPhone**: that deletes the game and the saves on it. Saves on the iPhone reach S
 
 ## iPad and LiveContainer
 
+Hover with a trackpad or a compatible Apple Pencil to preview cards and buttons.
+Use a two-finger swipe on the trackpad to scroll the map, card grids and lists.
+
+With a trackpad or mouse, one primary click takes a card reward, selects a relic (including from a
+treasure chest), or buys a shop item. The game still checks the price and any requirements.
+Switching to the pointer clears any unfinished touch selection. Finger and Pencil taps keep the
+mobile **Choose** and **Buy** controls. Choices that require confirmation on desktop still do here.
+
 The same build installs on an iPad. It has been checked on iPad simulators (iPad Pro 13-inch), not on a real
 iPad, so treat iPad support as untested on hardware:
 
