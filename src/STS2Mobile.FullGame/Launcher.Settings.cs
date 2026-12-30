@@ -31,7 +31,7 @@ public partial class Launcher
     {
         LeaveSubScreens();
         LauncherAppearanceMode appearance = LauncherTheme.SavedMode;
-        PhoneGraphicsSettings graphics = PhoneGraphicsSettings.Load(GraphicsSettingsPath);
+        PhoneGraphicsSettings graphics = PhoneGraphicsSettings.Load(GraphicsSettingsPath, DevicePower.IsPad());
         double appliedFactor = DevicePower.RenderScale();
         _view.ShowSettings(appearance, graphics, appliedFactor, preserveScroll);
     }
@@ -60,7 +60,7 @@ public partial class Launcher
     private void UpdateGraphics(Func<PhoneGraphicsSettings, PhoneGraphicsSettings> change)
     {
         int scroll = _view.ScrollPosition;
-        PhoneGraphicsSettings current = PhoneGraphicsSettings.Load(GraphicsSettingsPath);
+        PhoneGraphicsSettings current = PhoneGraphicsSettings.Load(GraphicsSettingsPath, DevicePower.IsPad());
         PhoneGraphicsSettings next = change(current);
         if (next == current) return;
         try

@@ -212,4 +212,19 @@ public sealed class PhoneGraphicsSettingsTests : IDisposable
         Assert.Equal(expected, effective);
         Assert.Equal(expected, PhoneGraphicsSettings.Load(SettingsFile));
     }
+
+    [Fact]
+    public void PadDefaultsKeepFullResolutionAndCoolDown()
+    {
+        Assert.Equal(PhoneGraphicsSettings.DefaultPad, PhoneGraphicsSettings.Load(SettingsFile, isPad: true));
+        Assert.Equal(RenderResolution.Full, PhoneGraphicsSettings.DefaultPad.Resolution);
+        Assert.Equal(1, PhoneGraphicsSettings.DefaultPad.ResolutionFactor);
+        Assert.True(PhoneGraphicsSettings.DefaultPad.CoolDownWhenHot);
+        Assert.False(PhoneGraphicsSettings.DefaultPad.HapticsEnabled);
+
+        int msaaClears = 0;
+        var effective = PhoneGraphicsSettings.PrepareForGameStart(SettingsFile, () => msaaClears++, isPad: true);
+        Assert.Equal(1, msaaClears);
+        Assert.Equal(PhoneGraphicsSettings.DefaultPad with { MsaaCleared = true }, effective);
+    }
 }

@@ -585,7 +585,7 @@ public partial class Launcher : Control
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { GD.PushWarning("Could not mark game launch log: " + error.Message); }
         try
         {
-            var graphics = PhoneGraphicsSettings.Load(ProjectSettings.GlobalizePath("user://" + PhoneGraphicsSettings.FileName));
+            var graphics = PhoneGraphicsSettings.Load(ProjectSettings.GlobalizePath("user://" + PhoneGraphicsSettings.FileName), DevicePower.IsPad());
             await LauncherOrientation.UseGameAsync(GetWindow(), graphics.StartInPortrait, graphics.ScreenFit);
             await StartEntryAsync();
         }
