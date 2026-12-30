@@ -1,8 +1,22 @@
 // Tactile iOS feedback for launcher buttons, toggles and completion notices, and for the in-game haptics.
 // Exported by name for STS2Mobile.Platform/DeviceHaptics.cs.
+#import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>
 
+extern "C" __attribute__((visibility("default"))) int sts2_haptics_supported(void) {
+	if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+		return 0;
+	}
+	if (@available(iOS 13.0, *)) {
+		return CHHapticEngine.capabilitiesForHardware.supportsHaptics ? 1 : 0;
+	}
+	return 0;
+}
+
 extern "C" __attribute__((visibility("default"))) void sts2_haptic_impact(int style) {
+	if (!sts2_haptics_supported()) {
+		return;
+	}
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (style == 0) {
 			UISelectionFeedbackGenerator *generator = [[UISelectionFeedbackGenerator alloc] init];
@@ -18,6 +32,9 @@ extern "C" __attribute__((visibility("default"))) void sts2_haptic_impact(int st
 }
 
 extern "C" __attribute__((visibility("default"))) void sts2_haptic_notify(int kind) {
+	if (!sts2_haptics_supported()) {
+		return;
+	}
 	dispatch_async(dispatch_get_main_queue(), ^{
 		UINotificationFeedbackType type = UINotificationFeedbackTypeSuccess;
 		if (kind == 1) {
@@ -32,5 +49,5 @@ extern "C" __attribute__((visibility("default"))) void sts2_haptic_notify(int ki
 }
 
 __attribute__((used)) static void *volatile gHapticsExports[] = {
-	(void *)&sts2_haptic_impact, (void *)&sts2_haptic_notify
+	(void *)&sts2_haptics_supported, (void *)&sts2_haptic_impact, (void *)&sts2_haptic_notify
 };
