@@ -151,6 +151,7 @@ or tap another card to switch), or long press to open full inspection with View 
 follows your finger until the targeting arrow appears. Enemy damage stays visible over the arrow.
 If a description covers **End Turn**, tapping the text dismisses it.
 Touch controls give haptic feedback, which can be turned off under **Settings > Graphics** or launcher **Settings**.
+An iPad has no haptics, so it does not show that setting.
 The game follows the iPhone's silent mode. To hear it with silent mode on, turn on **Sound in Silent Mode** in the same places.
 Tap a pile to see its cards and use Back
 to return to the fight. On the loot screen, tap an owned potion to read its effect. Tap outside the potion menu to dismiss it.
@@ -206,7 +207,7 @@ iPad, so treat iPad support as untested on hardware:
   fills the iPad's squarer screen; some menus leave empty space below them.
 - The app takes the whole screen: no Split View, Slide Over or Stage Manager windows.
 - On an iPad, Render Resolution 83% and 67% both draw at half the screen's resolution, since the engine needs
-  a whole-number scale; 100% draws at full resolution.
+  a whole-number scale; 100% draws at full resolution, and a new install on an iPad starts there.
 
 The app also runs inside [LiveContainer](https://github.com/LiveContainer/LiveContainer), checked with
 LiveContainer built from source on an iPad simulator. Inside LiveContainer, iPadOS

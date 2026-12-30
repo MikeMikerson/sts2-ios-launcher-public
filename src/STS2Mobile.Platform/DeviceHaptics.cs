@@ -1,6 +1,6 @@
 namespace STS2Mobile.Platform;
 
-/// <summary>Native iOS haptic feedback (<c>native/haptics.mm</c>); no-op off iOS or on devices without a haptic engine.</summary>
+/// <summary>Native iOS haptic feedback (<c>native/haptics.mm</c>); no-op off iOS and on iPad.</summary>
 public static unsafe class DeviceHaptics
 {
     private static readonly delegate* unmanaged<int> SupportedFunction =
@@ -10,7 +10,7 @@ public static unsafe class DeviceHaptics
     private static readonly delegate* unmanaged<int, void> NotifyFunction =
         (delegate* unmanaged<int, void>)NativeExports.Find("sts2_haptic_notify");
 
-    /// <summary>False on iPad and hardware without a Taptic Engine; true off iOS so tests see all controls.</summary>
+    /// <summary>False on iPad, which has no haptic engine; true off iOS so tests see all controls.</summary>
     public static bool Supported => SupportedFunction == null || SupportedFunction() != 0;
 
     public static void Selection() => Impact(0);

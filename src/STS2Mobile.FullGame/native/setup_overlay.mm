@@ -189,7 +189,7 @@ static NSString *STS2DisplayName(void) {
 	self.backgroundColor = UIColor.systemGroupedBackgroundColor;
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	// The narrow side, so a landscape screen (a failure after the game turned) keeps the same sizes.
-	// Cap the unit on iPad (~2.55 canvas units/pt) so text and step rows don't blow up to 2x and clip behind the dock.
+	// An iPad's narrow side is over twice an iPhone's: without the cap, text and rows would double in size and run behind the dock.
 	BOOL isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
 	CGFloat unit = MIN(frame.size.width, frame.size.height) / STS2CanvasWidth;
 	if (isPad) {
