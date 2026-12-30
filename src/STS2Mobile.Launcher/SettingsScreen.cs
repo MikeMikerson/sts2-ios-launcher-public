@@ -25,6 +25,8 @@ public static class SettingsScreen
 
     public const string HapticsButton = "In-game haptics";
     public const string HapticsSubtitle = "Taptic feedback for cards, choices, purchases, and the map";
+    public const string SoundInSilentModeButton = "Sound in silent mode";
+    public const string SoundInSilentModeSubtitle = "Plays the game's sound even when silent mode is on";
     public const string LowerIdleButton = "Lower FPS when idle";
     public const string CoolDownButton = "Cool down when hot";
     public const string LowerIdleSubtitle = "Drops to 30 fps while you are not touching the screen";
@@ -36,7 +38,7 @@ public static class SettingsScreen
         $"Lowers frame rate when this {device} gets warm";
 
     public const string DisplayFooter =
-        "You can also switch Portrait Mode, Screen Fit, and Haptics live in-game under Settings > Graphics.";
+        "You can also switch Portrait Mode, Screen Fit, Haptics, and Sound in Silent Mode live in-game under Settings > Graphics.";
 
     public static string ScreenFitHelp(PhoneGraphicsSettings settings) =>
         settings.StartInPortrait
@@ -93,5 +95,6 @@ public static class SettingsScreen
         $"Appearance {LauncherAppearance.Label(appearance)}, {(settings.StartInPortrait ? "Start in Portrait" : "Start in Landscape")}, "
         + $"Screen fit {(settings.ScreenFit == ScreenFit.FullScreen ? "Full screen" : "Safe area")}, "
         + $"Haptics {(settings.HapticsEnabled ? "On" : "Off")}, "
+        + $"Sound in silent mode {(settings.SoundInSilentMode ? "On" : "Off")}, "
         + $"Battery saver {settings.Preset}.";
 }

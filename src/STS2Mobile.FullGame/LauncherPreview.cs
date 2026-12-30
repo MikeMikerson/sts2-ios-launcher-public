@@ -303,6 +303,7 @@ public static class LauncherPreview
         if (tree == null) return;
         int presses = 0;
         view.HapticsToggled += () => presses++;
+        view.SoundInSilentModeToggled += () => presses++;
         view.AppearanceSelected += _ => presses++;
         view.StartInPortraitSelected += _ => presses++;
         view.ScreenFitSelected += _ => presses++;

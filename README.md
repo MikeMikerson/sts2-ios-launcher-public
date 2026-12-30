@@ -126,7 +126,7 @@ When both versions are available, choose **Stable version** for the regular Stea
 After that it opens on **Play**, which starts the game without connecting to Steam, so you can play offline:
 your ownership was already checked when you signed in and downloaded. Below it, **Settings** configures
 Appearance (`System`, `Light` or `Dark`), launch orientation (`Start in Landscape` or `Start in Portrait`),
-landscape screen fit (`Safe area` or `Full screen`), In-game haptics, Battery saver, Render resolution, Lower FPS when idle, and
+landscape screen fit (`Safe area` or `Full screen`), In-game haptics, Sound in silent mode, Battery saver, Render resolution, Lower FPS when idle, and
 Cool down when hot; **Game version** updates, switches or deletes the game; **Cloud saves** gets your saves
 from Steam Cloud, sends them there, or opens **Save backups**; **Steam account** changes the account or signs
 out; **Mods** manages mods; **Tools** shows a storage breakdown (game files, mods, save backups, and shader
@@ -151,6 +151,7 @@ or tap another card to switch), or long press to open full inspection with View 
 follows your finger until the targeting arrow appears. Enemy damage stays visible over the arrow.
 If a description covers **End Turn**, tapping the text dismisses it.
 Touch controls give haptic feedback, which can be turned off under **Settings > Graphics** or launcher **Settings**.
+The game follows the iPhone's silent mode. To hear it with silent mode on, turn on **Sound in Silent Mode** in the same places.
 Tap a pile to see its cards and use Back
 to return to the fight. On the loot screen, tap an owned potion to read its effect. Tap outside the potion menu to dismiss it.
 In portrait, tap **Add a card to your deck** once to open the offer.

@@ -307,11 +307,11 @@ def loaded_bytes_hash(data) -> str:
         return hashlib.sha256(loaded).hexdigest()
 
 
-# native/voice_audio.mm's functions, which the host finds by name in the app (STS2Mobile.Platform/VoiceAudio.cs).
+# native/voice_audio.mm's functions, which the host finds by name in the app (STS2Mobile.Platform/VoiceAudio.cs and DeviceAudio.cs).
 VOICE_FUNCTIONS = (
     "sts2_voice_capture_state", "sts2_voice_request_permission", "sts2_voice_start_capture", "sts2_voice_stop_capture",
     "sts2_voice_capture_status", "sts2_voice_read", "sts2_voice_queued", "sts2_voice_play", "sts2_voice_stop_output",
-    "sts2_voice_route", "sts2_voice_last_error",
+    "sts2_voice_route", "sts2_voice_last_error", "sts2_audio_sound_in_silent_mode",
 )
 
 

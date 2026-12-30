@@ -147,6 +147,24 @@ public sealed class PhoneGraphicsSettingsTests : IDisposable
     }
 
     [Fact]
+    public void SoundInSilentModeRoundTripsAndDefaultsOffForLegacyFiles()
+    {
+        Assert.False(Defaults.SoundInSilentMode);
+        var audible = Defaults with { SoundInSilentMode = true };
+        Assert.Equal(BatteryPreset.Maximum, audible.Preset);
+        Assert.True(audible.WithPreset(BatteryPreset.Balanced).SoundInSilentMode);
+        audible.Save(SettingsFile);
+        Assert.Equal(audible, PhoneGraphicsSettings.Load(SettingsFile));
+        Assert.True(JsonDocument.Parse(File.ReadAllText(SettingsFile)).RootElement.GetProperty("soundInSilentMode").GetBoolean());
+
+        File.WriteAllText(SettingsFile, "{\"resolution\":\"low\"}");
+        Assert.False(PhoneGraphicsSettings.Load(SettingsFile).SoundInSilentMode);
+
+        File.WriteAllText(SettingsFile, "{\"resolution\":\"low\",\"soundInSilentMode\":\"on\"}");
+        Assert.False(PhoneGraphicsSettings.Load(SettingsFile).SoundInSilentMode);
+    }
+
+    [Fact]
     public void GameStartReloadsLauncherSettingsWhenMsaaAlreadyCleared()
     {
         var initial = Defaults with { MsaaCleared = true };
