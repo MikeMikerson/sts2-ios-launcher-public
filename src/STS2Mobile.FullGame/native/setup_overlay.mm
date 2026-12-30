@@ -169,6 +169,15 @@ static UIWindow *STS2KeyWindow(void) {
 	return nil;
 }
 
+static NSString *STS2DisplayName(void) {
+	NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+	NSString *name = [info objectForKey:@"CFBundleDisplayName"];
+	if (![name isKindOfClass:NSString.class] || name.length == 0) {
+		name = [info objectForKey:@"CFBundleName"];
+	}
+	return ([name isKindOfClass:NSString.class] && name.length > 0) ? name : @"STS2 Mobile";
+}
+
 @implementation STS2SetupOverlay
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -180,12 +189,18 @@ static UIWindow *STS2KeyWindow(void) {
 	self.backgroundColor = UIColor.systemGroupedBackgroundColor;
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	// The narrow side, so a landscape screen (a failure after the game turned) keeps the same sizes.
+	// Cap the unit on iPad (~2.55 canvas units/pt) so text and step rows don't blow up to 2x and clip behind the dock.
+	BOOL isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
 	CGFloat unit = MIN(frame.size.width, frame.size.height) / STS2CanvasWidth;
+	if (isPad) {
+		unit = MIN(unit, 1.0 / 2.55);
+	}
+	CGFloat maxWidth = (isPad ? 1560.0 : STS2ContentWidth) * unit;
 	_unit = unit;
 	_railSegments = [NSMutableArray array];
 
 	UILabel *wordmark = [[UILabel alloc] init];
-	wordmark.text = @"STS2 Mobile";
+	wordmark.text = STS2DisplayName();
 	wordmark.font = [UIFont systemFontOfSize:46.0 * unit weight:UIFontWeightSemibold];
 	wordmark.textColor = UIColor.labelColor;
 	wordmark.textAlignment = NSTextAlignmentCenter;
@@ -279,7 +294,7 @@ static UIWindow *STS2KeyWindow(void) {
 		[column.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-28.0 * unit],
 		[column.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
 		columnFillWidth,
-		[column.widthAnchor constraintLessThanOrEqualToConstant:STS2ContentWidth * unit],
+		[column.widthAnchor constraintLessThanOrEqualToConstant:maxWidth],
 		[_bar.heightAnchor constraintEqualToConstant:18.0 * unit],
 
 		[dockDivider.topAnchor constraintEqualToAnchor:_dock.topAnchor],
@@ -291,7 +306,7 @@ static UIWindow *STS2KeyWindow(void) {
 		[_button.bottomAnchor constraintEqualToAnchor:_dock.bottomAnchor constant:-24.0 * unit],
 		[_button.centerXAnchor constraintEqualToAnchor:_dock.centerXAnchor],
 		buttonFillWidth,
-		[_button.widthAnchor constraintLessThanOrEqualToConstant:STS2ContentWidth * unit],
+		[_button.widthAnchor constraintLessThanOrEqualToConstant:maxWidth],
 		[_button.heightAnchor constraintEqualToConstant:STS2ButtonHeight * unit],
 	]];
 	return self;
