@@ -41,15 +41,17 @@ public static class SteamNetworkPolicy
         new(@"^steamcloud[a-z0-9]{1,14}\.blob\.core\.windows\.net\z", RegexOptions.CultureInvariant)
     ];
 
-    // Hosts a Steam client log shows Steam Cloud handing out. Each is allowed by its exact name, as no
-    // log shows how Steam names its other buckets with these providers.
+    // Other hosts Steam Cloud hands out. Each is allowed by its exact name, as it is not known how Steam
+    // names the rest of its hosts with these providers.
     private static readonly string[] CloudStorageExactHosts =
     [
         // Alibaba Cloud OSS (Singapore and Hong Kong, transfer acceleration)
         "steamcloud-sgp.oss-accelerate.aliyuncs.com",
         "steamcloud-hkg.oss-accelerate.aliyuncs.com",
         // Akamai
-        "steamusercontent-a.akamaihd.net"
+        "steamusercontent-a.akamaihd.net",
+        // Valve's own content domain
+        "cdn.steamusercontent.com"
     ];
 
     public static bool IsAllowedHost(string? host)

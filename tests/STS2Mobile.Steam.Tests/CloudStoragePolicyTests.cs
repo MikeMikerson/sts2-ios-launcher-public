@@ -17,6 +17,7 @@ public class CloudStoragePolicyTests
         "https://steamcloud-sgp.oss-accelerate.aliyuncs.com/2868840/abc?Signature=secret",
         "https://steamcloud-hkg.oss-accelerate.aliyuncs.com/a",
         "https://steamusercontent-a.akamaihd.net/ugc/a",
+        "https://cdn.steamusercontent.com/ugc/a?sig=secret",
         "https://STEAMCLOUD-SGP.oss-accelerate.aliyuncs.com/a",
     ];
 
@@ -64,6 +65,13 @@ public class CloudStoragePolicyTests
     [InlineData("https://steamusercontent-b.akamaihd.net/a")]
     [InlineData("https://attacker.akamaihd.net/a")]
     [InlineData("https://steamusercontent-a.akamaihd.net:8443/a")]
+    [InlineData("http://cdn.steamusercontent.com/a")]
+    [InlineData("https://cdn.steamusercontent.com:8443/a")]
+    [InlineData("https://steamusercontent.com/a")]
+    [InlineData("https://images.steamusercontent.com/a")]
+    [InlineData("https://x.cdn.steamusercontent.com/a")]
+    [InlineData("https://cdn-steamusercontent.com/a")]
+    [InlineData("https://cdn.steamusercontent.com.attacker.test/a")]
     public void RefusesLookalikeStorage(string address) =>
         Assert.False(SteamNetworkPolicy.IsCloudStorage(new Uri(address)));
 }
