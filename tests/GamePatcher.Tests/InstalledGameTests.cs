@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using STS2Mobile.GamePatcher;
+using STS2Mobile.Platform;
 
 namespace STS2Mobile.GamePatcher.Tests;
 
@@ -127,6 +128,13 @@ public sealed class InstalledGameTests : IDisposable
         var value = metadata.GetBlobReader(attribute.Value);
         value.ReadUInt16(); // prolog
         return value.ReadInt32();
+    }
+
+    [InstalledGameFact]
+    public void TheGamesSaveFormatsAreRead()
+    {
+        var versions = SaveFormats.Read(Path.Combine(InstalledGame.Data!, GameProfile.GameAssembly)).Versions;
+        Assert.All(["SerializableProgress", "SerializableRun", "RunHistory"], type => Assert.Contains(type, versions.Keys));
     }
 
     /// <summary>
