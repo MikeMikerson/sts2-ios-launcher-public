@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using SteamKit2;
+using SteamKit2.Discovery;
 using SteamKit2.Internal;
 using STS2Mobile.Steam.Abstractions;
 using STS2Mobile.Steam.Connection;
@@ -39,6 +42,23 @@ public sealed class SteamConnectionTests
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             connection.SendCloudAsync<CPlayer_GetPlayerLinkDetails_Request, CPlayer_GetPlayerLinkDetails_Response>("Get", new(), cancelled.Token));
         Assert.Equal(0, tokenReads);
+    }
+
+    [Fact]
+    public void AnUnreachableSteamFailsAtOnce()
+    {
+        var nowhere = SteamConfiguration.Create(builder => builder.WithDirectoryFetch(false).WithServerListProvider(new NoNetwork()));
+        using var connection = new SteamConnection("player_one", () => "refresh-token", new QuietLogger(), signInOnce: false, nowhere);
+        var clock = Stopwatch.StartNew();
+        Assert.Throws<TimeoutException>(() => connection.SignIn(CancellationToken.None));
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+    }
+
+    private sealed class NoNetwork : IServerListProvider
+    {
+        public DateTime LastServerListRefresh => DateTime.MinValue;
+        public Task<IEnumerable<ServerRecord>> FetchServerListAsync() => throw new HttpRequestException("No such host is known.");
+        public Task UpdateServerListAsync(IEnumerable<ServerRecord> endpoints) => Task.CompletedTask;
     }
 
     private sealed class QuietLogger : ILogger

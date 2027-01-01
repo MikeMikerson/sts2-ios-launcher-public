@@ -56,11 +56,14 @@ public sealed class SteamConnection : ILobbyConnection, IDisposable
     /// <param name="signInOnce">Drops the token when the first sign-in ends and never reads it again: once this connection is lost,
     /// its requests fail with <see cref="SteamSignInEndedException"/>. Otherwise the connection keeps the token for its reconnects.</param>
     public SteamConnection(string accountName, Func<string> readRefreshToken, ILogger logger, bool signInOnce = false)
+        : this(accountName, readRefreshToken, logger, signInOnce, SteamClientConfiguration.Create()) { }
+
+    internal SteamConnection(string accountName, Func<string> readRefreshToken, ILogger logger, bool signInOnce, SteamConfiguration configuration)
     {
         _accountName = accountName;
         _token = new SignInToken(readRefreshToken, signInOnce);
         _logger = logger;
-        _client = new SteamClient(SteamClientConfiguration.Create());
+        _client = new SteamClient(configuration);
         _callbacks = new CallbackManager(_client);
         _user = _client.GetHandler<SteamUser>()!;
         _apps = _client.GetHandler<SteamApps>()!;
@@ -89,8 +92,14 @@ public sealed class SteamConnection : ILobbyConnection, IDisposable
             }
             _user.LogOn(new SteamUser.LogOnDetails { Username = _accountName, AccessToken = token, ShouldRememberPassword = true });
         });
-        _callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ =>
+        _callbacks.Subscribe<SteamClient.DisconnectedCallback>(callback =>
         {
+            // No server answered, as without a network. SteamKit2 does not try another by itself, so there is nothing to wait for.
+            if (State == ConnectionState.Connecting && !callback.UserInitiated)
+            {
+                _signInError ??= new TimeoutException("Steam could not be reached");
+                _signedIn.Set();
+            }
             if (State == ConnectionState.Connected)
             {
                 _logger.Warn(Tag, _token.SignsInOnce ? "Dropped unexpectedly; this connection signed in once, so Steam is unavailable until the app is opened again" : "Dropped unexpectedly");
