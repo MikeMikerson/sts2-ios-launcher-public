@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using SteamKit2;
+using STS2Mobile.Platform;
 using STS2Mobile.Steam.Auth;
 using STS2Mobile.Steam.Connection;
 using STS2Mobile.Steam.Network;
@@ -26,6 +27,8 @@ public static class CloudDiagnostics
                 _ => $"The {operation} was blocked by this app's network policy ({policy.Failure}, {host}).",
             };
         }
+        if (error is NewerSavesException)
+            return $"Your Steam Cloud saves were written by a newer version of the game than the one on this {device}, which would lose part of them. Update the game under Game version first.";
         if (error is SteamTokenUnavailableException token)
             return token.InnerException == null
                 ? $"The Steam sign-in on this {device} can no longer be read. Sign in again under Steam account."

@@ -1,6 +1,7 @@
 using System.Net;
 using SteamKit2;
 using STS2Mobile.Launcher;
+using STS2Mobile.Platform;
 using STS2Mobile.Steam.Connection;
 using STS2Mobile.Steam.Network;
 
@@ -24,6 +25,14 @@ public sealed class CloudDiagnosticsTests
         string message = CloudDiagnostics.Describe(error, "upload");
         Assert.Contains("redirected", message);
         Assert.Contains("other.example.com", message);
+    }
+
+    [Fact]
+    public void SendsSavesOfANewerGameToTheUpdate()
+    {
+        string message = CloudDiagnostics.Describe(new NewerSavesException([new NewerSave("profile1/saves/progress.save", 27, 25)]), "download", "iPad");
+        Assert.Contains("newer version of the game than the one on this iPad", message);
+        Assert.Contains("Game version", message);
     }
 
     [Fact]

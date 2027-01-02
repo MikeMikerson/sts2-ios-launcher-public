@@ -122,6 +122,8 @@ the app warms them up again without another download.
 
 When both versions are available, choose **Stable version** for the regular Steam release or
 **Beta version** to try changes still in testing. A save from one version may not open in the other.
+**Get from Steam Cloud** refuses saves written by a newer version of the game than the one on your iPhone,
+which would lose part of them; update the game first.
 
 After that it opens on **Play**, which starts the game without connecting to Steam, so you can play offline:
 your ownership was already checked when you signed in and downloaded. Below it, **Settings** configures

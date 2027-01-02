@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
+using STS2Mobile.GamePatcher;
 using STS2Mobile.Launcher;
 using STS2Mobile.Platform;
 using STS2Mobile.Steam.Cloud;
@@ -207,6 +208,7 @@ public sealed class CloudSaveImportFlow
                                 _view.ShowProgress($"Downloading saves from Steam Cloud: {done} of {total}...", done / (double)total, canGoBack: true);
                         }).CallDeferred());
                     downloaded = await downloader.DownloadAsync(toDownload, progress, attempt);
+                    await Task.Run(() => RefuseNewerSaves(downloaded), attempt);
                 }
 
                 _view.ShowProgress($"Verifying and saving to this {device}...", -1, canGoBack: false);
@@ -266,6 +268,15 @@ public sealed class CloudSaveImportFlow
         {
             connection.ResumeIdleTimeout();
         }
+    }
+
+    /// <summary>The installed game would write newer saves back in its own format, without what it does not know.</summary>
+    private static void RefuseNewerSaves(IReadOnlyList<DownloadedCloudFile> files)
+    {
+        string assembly = Path.Combine(GamePreparation.GameFolderOnDisk, GameFolder.Original, GameProfile.GameAssembly);
+        if (!File.Exists(assembly)) return;
+        var newer = SaveFormats.Read(assembly).NewerThanGame(files.Select(file => (file.Name, file.Content)));
+        if (newer.Count > 0) throw new NewerSavesException(newer);
     }
 
     private static bool MatchesLocal(CloudFileInfo cloudFile, Dictionary<string, SaveFileState> localByName) =>
